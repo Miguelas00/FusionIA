@@ -91,13 +91,25 @@ func AutoPlan(ctx context.Context, a *app.App, goal string, files []string) (*Pl
 		JSONSchema: planSchema,
 		WorkDir:    empty,
 	}
-	res, err := a.Run(ctx, task, d, app.RunOptions{Timeout: 5 * time.Minute})
-	if err != nil {
-		return nil, nil, fmt.Errorf("planificador: %w", err)
-	}
-	steps, err := ParsePlannedSteps(res.Text)
-	if err != nil {
-		return nil, res, err
+	// Hasta 2 intentos: si la respuesta no se puede leer, se pide otra vez
+	// (con Flash Low cuesta ~11k tokens y unos segundos).
+	var res *runner.Result
+	var steps []plannedStep
+	for attempt := 1; attempt <= 2; attempt++ {
+		r, err := a.Run(ctx, task, d, app.RunOptions{Timeout: 5 * time.Minute})
+		if err != nil {
+			return nil, res, fmt.Errorf("planificador: %w", err)
+		}
+		if res != nil {
+			r.Usage.InputTokens += res.Usage.Total() // sumar el gasto del intento anterior
+		}
+		res = r
+		if steps, err = ParsePlannedSteps(r.Text); err == nil {
+			break
+		}
+		if attempt == 2 {
+			return nil, res, err
+		}
 	}
 	p := &Plan{Goal: goal, Source: "plan automático", Files: abs, FileBytes: size}
 	for _, s := range steps {
@@ -112,24 +124,35 @@ func AutoPlan(ctx context.Context, a *app.App, goal string, files []string) (*Pl
 	return p, res, nil
 }
 
-// ParsePlannedSteps lee la respuesta JSON del planificador (tolera que
-// venga envuelta en ```json … ```).
+// ParsePlannedSteps lee la respuesta JSON del planificador. Es tolerante:
+// acepta ```json …```, texto antes o después, una lista de pasos suelta o
+// varios pasos seguidos separados por comas.
 func ParsePlannedSteps(text string) ([]plannedStep, error) {
 	t := strings.TrimSpace(text)
 	t = strings.TrimPrefix(t, "```json")
 	t = strings.TrimPrefix(t, "```")
-	t = strings.TrimSuffix(t, "```")
-	if i := strings.Index(t, "{"); i > 0 {
-		t = t[i:]
+	if i := strings.LastIndex(t, "```"); i >= 0 {
+		t = t[:i]
 	}
-	var out struct {
-		Steps []plannedStep `json:"steps"`
+	t = strings.TrimSpace(t)
+
+	// 1. {"steps": [...]} (lo normal); se ignora lo que venga detrás.
+	if i := strings.Index(t, "{"); i >= 0 {
+		var out struct {
+			Steps []plannedStep `json:"steps"`
+		}
+		if err := json.NewDecoder(strings.NewReader(t[i:])).Decode(&out); err == nil && len(out.Steps) > 0 {
+			return out.Steps, nil
+		}
 	}
-	if err := json.Unmarshal([]byte(strings.TrimSpace(t)), &out); err != nil {
-		return nil, fmt.Errorf("el planificador no devolvió un plan legible: %w", err)
+	// 2. [ {...}, {...} ] o {...}, {...}: una lista de pasos.
+	for _, cand := range []string{t, "[" + t + "]"} {
+		if i := strings.Index(cand, "["); i >= 0 {
+			var steps []plannedStep
+			if err := json.NewDecoder(strings.NewReader(cand[i:])).Decode(&steps); err == nil && len(steps) > 0 && steps[0].ID != "" {
+				return steps, nil
+			}
+		}
 	}
-	if len(out.Steps) == 0 {
-		return nil, fmt.Errorf("el planificador devolvió un plan vacío")
-	}
-	return out.Steps, nil
+	return nil, fmt.Errorf("el planificador no devolvió un plan legible")
 }

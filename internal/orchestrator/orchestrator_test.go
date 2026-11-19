@@ -110,6 +110,17 @@ func TestParsePlannedSteps(t *testing.T) {
 	if err != nil || len(steps) != 1 || steps[0].ID != "leer" || !steps[0].UsesFiles {
 		t.Fatalf("no se leyó bien: %+v %v", steps, err)
 	}
+	step := `{"id":"a","title":"A","kind":"read","instruction":"x","needs":[],"uses_files":false,"edits_files":false}`
+	for name, txt := range map[string]string{
+		"texto detrás":          `{"steps":[` + step + `]}, y ya está`,
+		"pasos seguidos":        step + "," + strings.Replace(step, `"a"`, `"b"`, 1),
+		"lista suelta":          "[" + step + "]",
+		"texto delante y fence": "Aquí tienes:\n```json\n{\"steps\":[" + step + "]}\n```",
+	} {
+		if got, err := ParsePlannedSteps(txt); err != nil || len(got) == 0 || got[0].ID != "a" {
+			t.Errorf("%s: no se leyó: %v %+v", name, err, got)
+		}
+	}
 	if _, err := ParsePlannedSteps("no es json"); err == nil {
 		t.Error("debería fallar con texto que no es JSON")
 	}
