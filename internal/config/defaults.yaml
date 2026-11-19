@@ -10,9 +10,10 @@
 #
 # ESTRATEGIA DE AHORRO (2026-11-19):
 #   - Gemini Flash (vía agy) tiene cuota de sobra → hace TODO lo que no sea
-#     planificar o programar. Además cuesta menos por llamada (~10k tokens
+#     universidad, planificar, programar o redactar. Además cuesta menos por llamada (~10k tokens
 #     fijos frente a ~20k de Claude Code).
-#   - Claude Pro tiene cuota justa → solo para planificar (opus) y programar (sonnet).
+#   - Claude Pro tiene cuota justa → para universidad y planificar (opus),
+#     programar y redactar (sonnet).
 #   - En Claude la cuota es de TODA la cuenta: si opus se agota, sonnet y
 #     haiku también. Por eso el plan B de Claude es siempre Gemini, no otro Claude.
 #   - Claude y GPT-OSS dentro de agy NO tienen cuota con nuestro plan →
@@ -38,8 +39,13 @@ disabled:
   - agy:gpt-oss-120b-medium      # sin cuota en nuestro plan de agy
 
 # Reglas en orden: la primera que encaja da la cadena de destinos.
-# Tipos de tarea: read (leer/resumir), plan, code, review, simple, general
+# Tipos de tarea: academic (universidad), write (redactar), read (leer/resumir),
+#                 plan, code, review, simple, general
 rules:
+  - name: universidad         # prácticas, memorias, TFG: Opus explica y redacta muy bien
+    when: {kind: [academic]}  # (va antes que entrada-enorme: la calidad manda aquí)
+    use: [claude:opus, agy:gemini-3.8-flash-high]
+
   - name: entrada-enorme      # documentos/repos grandes: contexto enorme y cuota de sobra
     when: {min_input_tokens: 150000}
     use: [agy:gemini-3.8-flash-high, claude:sonnet]
@@ -55,6 +61,10 @@ rules:
   - name: revisar
     when: {kind: [review]}
     use: [agy:gemini-3.8-flash-high, claude:sonnet]
+
+  - name: redactar            # emails, informes, documentos: Sonnet escribe muy bien y gasta menos que Opus
+    when: {kind: [write]}
+    use: [claude:sonnet, agy:gemini-3.8-flash-high]
 
   - name: planificar          # donde más rinde Claude: pocas llamadas, mucho valor
     when: {kind: [plan]}

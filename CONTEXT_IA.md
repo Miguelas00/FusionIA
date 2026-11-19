@@ -61,7 +61,7 @@ compartir cuentas ni ofrecerlo como servicio en la nube con suscripciones ajenas
 | Integración con IAs | Ejecutar CLIs oficiales en modo no interactivo con salida JSON | Cumple ToS, no depende de APIs, parseo fiable. |
 | Proveedores iniciales | `claude` (Claude Code) y `agy` (Antigravity) | Son las suscripciones que tenemos. Gemini CLI no se usa por ahora. |
 | Unidad de routing | **(proveedor, modelo)** | `agy` también da Claude Sonnet/Opus con la cuota de Google → si se agota Claude Code, se puede seguir con Claude vía agy. |
-| Estrategia de reparto | **Gemini Flash para todo salvo planificar (Opus) y programar (Sonnet)**; plan B de Claude = Gemini | Flash tiene cuota de sobra y menos coste fijo por llamada; Claude Pro es justo y su cuota es de toda la cuenta. Claude/GPT-OSS de agy no tienen cuota en nuestro plan → desactivados por defecto. |
+| Estrategia de reparto | **Universidad (prácticas, memorias, TFG) y planificar → Opus**; **programar y redactar → Sonnet**; **todo lo demás → Gemini Flash**; plan B de Claude = Gemini | Flash tiene cuota de sobra y menos coste fijo por llamada; Claude Pro es justo y su cuota es de toda la cuenta. Claude/GPT-OSS de agy no tienen cuota en nuestro plan → desactivados por defecto. |
 | Router v1 | **Reglas por palabras clave + tamaño de entrada**, sin llamar a ninguna IA para decidir | Decidir no gasta cuota y es predecible. Las reglas viven en YAML y el usuario las cambia. |
 | Estado de cuotas y uso | **Global** en `~/.local/state/batuta/` (`quota.json`, `usage.jsonl`), no por proyecto | Las cuotas son de la cuenta, no del proyecto. `BATUTA_STATE_DIR` lo cambia (tests/demos). |
 | Cuota de Claude | Por **cuenta** (si se agota, todos sus modelos); en agy, por **modelo** | Así funciona cada suscripción. Configurable en `internal/usage` (`accountWide`). |
@@ -225,6 +225,9 @@ Requisitos: tener `claude` y/o `agy` instalados **y con sesión iniciada**.
 
 ## 9. Bitácora
 
+- **2026-11-19** — Nuevos tipos de tarea: **universidad** (memoria, práctica, TFG… → claude:opus, gana a los demás
+  tipos y a "entrada-enorme") y **redactar** (email, informe, documento… → claude:sonnet). Palabras de universidad
+  con coincidencia exacta para evitar falsos positivos ("prácticamente", "fuga de memoria").
 - **2026-11-19** — Nuevo reparto optimizado: Gemini Flash (low/medium/high según tarea) para todo salvo
   planificar (claude:opus) y programar (claude:sonnet); Claude/GPT-OSS de agy desactivados; `enabled` para reactivar.
 - **2026-11-19** — `disabled` acepta modelos concretos. Claude/Opus de agy desactivados en la config de Pablo.

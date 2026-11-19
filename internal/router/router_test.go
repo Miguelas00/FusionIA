@@ -22,6 +22,15 @@ func TestClassify(t *testing.T) {
 		{"Revisa este código y dime qué mejorarías", KindReview},
 		{"Traduce al inglés: hola mundo", KindSimple},
 		{"¿Qué hora es en Tokio?", KindSimple},
+		{"Haz la memoria de la práctica 2 de Redes", KindAcademic},
+		{"Redacta la memoria del TFG sobre visión artificial", KindAcademic},
+		{"Implementa la práctica 3 en Java siguiendo el enunciado", KindAcademic},
+		{"Escribe un documento explicando el proyecto", KindWrite},
+		{"Hazme un email para el cliente", KindWrite},
+		{"Redacta un informe sobre las ventas del trimestre", KindWrite},
+		{"Arregla la fuga de memoria del servidor", KindCode},
+		{"Migra la base de datos a Postgres", KindCode},
+		{"Prácticamente todo falla en el login, arregla el bug", KindCode},
 		{"Cuéntame la historia de Roma desde su fundación hasta la caída del imperio de occidente con detalle", KindGeneral},
 	}
 	for _, c := range cases {
@@ -101,6 +110,10 @@ func TestRoute(t *testing.T) {
 		{name: "agy no instalado", in: Input{Prompt: "Resume este informe"}, installed: map[string]bool{"claude": true, "agy": false}, first: "claude:haiku", rule: "leer-resumir"},
 		{name: "agy desactivado", in: Input{Prompt: "Resume este informe"}, extra: "disabled: [agy]", first: "claude:haiku", rule: "leer-resumir"},
 		{name: "modelo concreto desactivado", in: Input{Prompt: "Implementa X"}, quota: fakeQuota{"claude": true}, extra: "disabled: [agy:gemini-3.8-flash-high]", first: "agy:gemini-3.8-flash-medium", rule: "programar"},
+		{name: "memoria universidad → opus", in: Input{Prompt: "Haz la memoria de la práctica de Redes"}, first: "claude:opus", rule: "universidad"},
+		{name: "memoria universidad con mucho material → opus igualmente", in: Input{Prompt: "Haz la memoria de la práctica", FileBytes: 1 << 20}, first: "claude:opus", rule: "universidad"},
+		{name: "email → sonnet", in: Input{Prompt: "Hazme un email para el cliente"}, first: "claude:sonnet", rule: "redactar"},
+		{name: "memoria sin cuota claude → gemini high", in: Input{Prompt: "Haz la memoria de la práctica"}, quota: fakeQuota{"claude": true}, first: "agy:gemini-3.8-flash-high", rule: "universidad"},
 		{name: "regla del usuario manda", in: Input{Prompt: "Implementa X"}, extra: "rules: [{name: mia, when: {kind: [code]}, use: [claude:opus]}]", first: "claude:opus", rule: "mia"},
 		{name: "forzado", in: Input{Prompt: "Resume", Forced: &config.Target{Provider: "claude", Model: "opus"}}, first: "claude:opus", rule: "forzado"},
 	}

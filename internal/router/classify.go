@@ -1,6 +1,7 @@
 package router
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -9,18 +10,21 @@ import (
 type Kind string
 
 const (
-	KindRead    Kind = "read"    // leer, resumir, extraer
-	KindPlan    Kind = "plan"    // planificar, diseñar, arquitectura
-	KindCode    Kind = "code"    // programar, depurar, tests
-	KindReview  Kind = "review"  // revisar, auditar, evaluar
-	KindSimple  Kind = "simple"  // traducir, formatear, preguntas cortas
-	KindGeneral Kind = "general" // nada claro
+	KindRead     Kind = "read"     // leer, resumir, extraer
+	KindPlan     Kind = "plan"     // planificar, diseñar, arquitectura
+	KindCode     Kind = "code"     // programar, depurar, tests
+	KindReview   Kind = "review"   // revisar, auditar, evaluar
+	KindSimple   Kind = "simple"   // traducir, formatear, preguntas cortas
+	KindWrite    Kind = "write"    // redactar: emails, informes, documentos
+	KindAcademic Kind = "academic" // universidad: prácticas, memorias, TFG
+	KindGeneral  Kind = "general"  // nada claro
 )
 
 // KindLabel es el nombre en español para mostrar al usuario.
 var KindLabel = map[Kind]string{
 	KindRead: "leer/resumir", KindPlan: "planificar", KindCode: "programar",
 	KindReview: "revisar", KindSimple: "simple", KindGeneral: "general",
+	KindWrite: "redactar", KindAcademic: "universidad (prácticas/memorias)",
 }
 
 // stems: raíces de palabra (sin tildes) que delatan cada tipo de tarea.
@@ -32,10 +36,21 @@ var stems = map[Kind][]string{
 		"organiz", "design", "architect", "propon"},
 	KindCode: {"codigo", "code", "coding", "program", "implement", "funcion", "function",
 		"bug", "refactor", "test", "compil", "script", "debug", "depur", "fix", "arregl",
-		"endpoint", "api", "clase", "metodo"},
+		"endpoint", "api", "clase", "metodo", "fuga", "leak", "ram", "segfault",
+		"migr", "sql", "docker", "despleg", "deploy", "git", "servidor", "backend", "frontend"},
 	KindReview: {"revis", "review", "audit", "critic", "evalu", "comprueb", "valida"},
 	KindSimple: {"tradu", "translat", "formate", "clasific", "classif", "ortograf",
 		"convierte", "convert"},
+	KindWrite: {"escrib", "redact", "redacc", "documento", "informe", "email", "mail",
+		"correo", "carta", "articulo", "propuesta", "write", "draft"},
+}
+
+// exactWords: palabras que solo cuentan si coinciden ENTERAS (para evitar
+// falsos positivos: "prácticamente" no es una práctica).
+var exactWords = map[Kind][]string{
+	KindAcademic: {"memoria", "memorias", "practica", "practicas", "tfg", "tfm",
+		"universidad", "uni", "facultad", "asignatura", "enunciado", "rubrica",
+		"profesor", "profesora", "laboratorio", "entregable"},
 }
 
 // shortPrompt: por debajo de estas palabras y sin tipo claro → simple.
@@ -52,24 +67,45 @@ func Classify(prompt string) (Kind, []string) {
 		hits  []string
 	}
 	scores := map[Kind]*score{}
+	hit := func(kind Kind, i int, w string) {
+		s := scores[kind]
+		if s == nil {
+			s = &score{first: i}
+			scores[kind] = s
+		}
+		s.n++
+		s.hits = append(s.hits, w)
+	}
 	for i, w := range words {
+		for kind, list := range exactWords {
+			if slices.Contains(list, w) {
+				hit(kind, i, w)
+			}
+		}
 		for kind, list := range stems {
 			for _, st := range list {
 				if strings.HasPrefix(w, st) {
-					s := scores[kind]
-					if s == nil {
-						s = &score{first: i}
-						scores[kind] = s
-					}
-					s.n++
-					s.hits = append(s.hits, w)
+					hit(kind, i, w)
 					break
 				}
 			}
 		}
 	}
+	// Universidad gana si tiene al menos tantas coincidencias como cualquier
+	// otro tipo: "Implementa la práctica 3" → universidad (Opus).
+	if a := scores[KindAcademic]; a != nil {
+		top := true
+		for k, s := range scores {
+			if k != KindAcademic && s.n > a.n {
+				top = false
+			}
+		}
+		if top {
+			return KindAcademic, a.hits
+		}
+	}
 	best, bestS := KindGeneral, (*score)(nil)
-	for _, kind := range []Kind{KindPlan, KindCode, KindReview, KindRead, KindSimple} {
+	for _, kind := range []Kind{KindPlan, KindCode, KindWrite, KindReview, KindRead, KindSimple} {
 		s := scores[kind]
 		if s == nil {
 			continue
