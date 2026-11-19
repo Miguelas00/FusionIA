@@ -150,7 +150,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.input.SetWidth(max(20, msg.Width-6))
 		if !m.welcomed { // la tarjeta se imprime cuando ya sabemos el ancho
 			m.welcomed = true
-			cmds := []tea.Cmd{tea.Println(m.welcome())}
+			// Pantalla limpia al entrar (como Claude Code): fuera lo que hubiera antes.
+			cmds := []tea.Cmd{tea.ClearScreen, tea.Println(m.welcome())}
 			if !m.conv.Empty() {
 				cmds = append(cmds, tea.Println(m.transcript()))
 			}
