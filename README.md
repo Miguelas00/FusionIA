@@ -6,11 +6,18 @@ Orquestador de terminal que dirige varias IAs (Claude Code, Antigravity y más)
 **usando tus suscripciones**, no APIs: cada tarea va a la IA que mejor y más
 barato la hace, de forma automática, y siempre puedes forzar la elección.
 
-> Estado: fase 4 (ahorro: modo ligero, cuota real de Claude, caché, estadísticas y avisos de gasto). Ver [PLAN.md](PLAN.md) y [CONTEXT_IA.md](CONTEXT_IA.md).
+> Estado: fase 5 (distribución). Fase 4 (ahorro: modo ligero, cuota real de Claude, caché, estadísticas y avisos de gasto). Ver [PLAN.md](PLAN.md) y [CONTEXT_IA.md](CONTEXT_IA.md).
 
 ![Demo de Batuta](demos/fase-2.gif)
 
-## Requisitos
+## Instalación
+```bash
+curl -fsSL https://raw.githubusercontent.com/Miguelas00/FusionIA/main/install.sh | sh
+```
+Descarga el binario de la última release (verifica su suma SHA-256) en `~/.local/bin`. Linux y macOS; en Windows,
+descarga el `.zip` de la página de Releases. Las releases se crean con una etiqueta: `git tag v0.3.0 && git push --tags`.
+
+## Requisitos (si compilas tú)
 - [mise](https://mise.jdx.dev) (instala la versión de Go del proyecto)
 - `claude` (Claude Code) y/o `agy` (Antigravity) instalados y con sesión iniciada
 

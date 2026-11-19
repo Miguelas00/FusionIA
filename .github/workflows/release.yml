@@ -1,0 +1,20 @@
+name: release
+# Solo se publica una release al crear una etiqueta (git tag v0.3.0 && git push --tags).
+# Los commits normales y las ramas NO generan nada.
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - run: go test ./...
+      - uses: goreleaser/goreleaser-action@v6
+        with: { version: "~> v2", args: release --clean }
+        env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }

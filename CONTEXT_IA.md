@@ -230,7 +230,13 @@ descartado** (sería API de pago). **Su PC no soporta modelos locales → Ollama
 (hay `~/.gemini/oauth_creds.json` de un uso anterior, pero el shim de mise no tiene versión): opcional, solo si aporta
 Gemini Pro. Fase 5 reducida a: distribución (GoReleaser + instalador), explorar `agy acp` y, opcional, Gemini CLI.
 
-**Siguiente paso**: presentar el plan detallado de la fase 5 y esperar visto bueno antes de programar.
+**Fase 5 hecha (rama `fase-5-mas-ias`)**: GoReleaser (`.goreleaser.yaml`), workflow `.github/workflows/release.yml`
+(solo al crear una etiqueta `v*`; no afecta al desarrollo normal), `install.sh` con verificación SHA-256, `app.Version`
+ahora es `var` (se inyecta con ldflags). Exploración de `agy acp` en `docs/acp.md`: latencia ~25 s → ~3 s, tokens casi
+igual (caché) → no se implementa, queda como mejora futura. Gemini CLI: el usuario lo probó y no funciona → descartado.
+El usuario aún quiere retocar cosas antes de publicar una release: **no crear etiquetas `v*` sin que lo pida**.
+
+**Siguiente paso**: esperar los retoques del usuario y su visto bueno para abrir el PR de la fase 5.
 
 **Forma de trabajar acordada con el usuario** (respetarla en los próximos chats):
 - Responder siempre en **español**.
