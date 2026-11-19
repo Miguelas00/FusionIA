@@ -84,6 +84,8 @@ type Task struct {
 	Dirs       []string // carpetas de los adjuntos
 	ReadOnly   bool
 	Prefer     *config.Target // IA de la conversación en curso (para seguimientos)
+	AllowEdits bool           // la IA puede editar archivos sin preguntar (pasos aprobados)
+	JSONSchema string         // la respuesta debe cumplir este esquema
 }
 
 // Prepare interpreta @destino y adjuntos. `forced` (de flags o de la TUI)
@@ -135,7 +137,7 @@ func (a *App) Run(ctx context.Context, t Task, d router.Decision, opts RunOption
 		OnFallback: opts.OnFallback, Before: opts.Before, OnEvent: opts.OnEvent}
 	return r.Run(ctx, d, provider.Request{
 		Prompt: t.FullPrompt, WorkDir: a.WorkDir, AddDirs: t.Dirs, ReadOnly: t.ReadOnly,
-		Timeout: opts.Timeout,
+		AllowEdits: t.AllowEdits, JSONSchema: t.JSONSchema, Timeout: opts.Timeout,
 	})
 }
 

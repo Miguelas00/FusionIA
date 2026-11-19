@@ -1,0 +1,175 @@
+package orchestrator
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/Miguelas00/FusionIA/internal/app"
+	"github.com/Miguelas00/FusionIA/internal/config"
+	"github.com/Miguelas00/FusionIA/internal/provider"
+	"github.com/Miguelas00/FusionIA/internal/router"
+)
+
+// fakeAI responde "<proveedor>:<modelo> hizo: <primera línea de la tarea>" y
+// guarda los prompts recibidos.
+type fakeAI struct {
+	name    string
+	mu      sync.Mutex
+	prompts []string
+	reqs    []provider.Request
+}
+
+func (f *fakeAI) Name() string                                     { return f.name }
+func (f *fakeAI) Available(context.Context) error                  { return nil }
+func (f *fakeAI) Models(context.Context) ([]provider.Model, error) { return nil, nil }
+func (f *fakeAI) Run(_ context.Context, req provider.Request) (*provider.Response, error) {
+	f.mu.Lock()
+	f.prompts = append(f.prompts, req.Prompt)
+	f.reqs = append(f.reqs, req)
+	f.mu.Unlock()
+	return &provider.Response{Provider: f.name, Model: req.Model, Text: "RESULTADO de " + f.name + ":" + req.Model}, nil
+}
+
+func testApp(t *testing.T) (*app.App, *fakeAI, *fakeAI) {
+	t.Helper()
+	cfg, err := config.Parse(config.DefaultsYAML())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cl, ag := &fakeAI{name: "claude"}, &fakeAI{name: "agy"}
+	return &app.App{
+		Providers: map[string]provider.Provider{"claude": cl, "agy": ag},
+		Cfg:       cfg,
+		WorkDir:   t.TempDir(),
+		Router:    &router.Router{Cfg: cfg, Installed: map[string]bool{"claude": true, "agy": true}},
+	}, cl, ag
+}
+
+func TestBuiltinFlowsAreValid(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	flows, err := LoadFlows(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"memoria", "investigar", "programar"} {
+		if _, ok := FindFlow(flows, name); !ok {
+			t.Errorf("falta el flujo %q", name)
+		}
+	}
+}
+
+func TestMemoriaAssignment(t *testing.T) {
+	a, _, _ := testApp(t)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	flows, _ := LoadFlows(a.WorkDir)
+	f, _ := FindFlow(flows, "memoria")
+	p, err := f.Plan("Haz la memoria de la práctica 3", nil, a.WorkDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Assign(a.Router); err != nil {
+		t.Fatal(err)
+	}
+	got := []string{}
+	for _, s := range p.Steps {
+		got = append(got, s.Target().String())
+	}
+	want := "agy:gemini-3.8-flash-high claude:opus agy:gemini-3.8-flash-high"
+	if strings.Join(got, " ") != want {
+		t.Fatalf("asignación = %v; quiero %s", got, want)
+	}
+	if !strings.Contains(p.CostSummary(), "Claude: 1 (opus)") {
+		t.Errorf("el resumen de gasto debería decir 1 llamada a Opus: %s", p.CostSummary())
+	}
+}
+
+func TestValidate(t *testing.T) {
+	cyc := &Plan{Steps: []*Step{{ID: "a", Needs: []string{"b"}}, {ID: "b", Needs: []string{"a"}}}}
+	if err := cyc.Validate(); err == nil || !strings.Contains(err.Error(), "círculo") {
+		t.Errorf("debería detectar el ciclo: %v", err)
+	}
+	missing := &Plan{Steps: []*Step{{ID: "a", Needs: []string{"x"}}}}
+	if err := missing.Validate(); err == nil {
+		t.Error("debería detectar dependencias que no existen")
+	}
+	ok := &Plan{Steps: []*Step{{ID: "a", Kind: "rarisimo"}, {ID: "b", Needs: []string{"a"}}}}
+	if err := ok.Validate(); err != nil || ok.Steps[0].Kind != router.KindGeneral || !ok.Steps[1].Show {
+		t.Errorf("kind desconocido → general y el último paso se muestra: %v %+v", err, ok.Steps)
+	}
+}
+
+func TestParsePlannedSteps(t *testing.T) {
+	in := "```json\n{\"steps\":[{\"id\":\"leer\",\"title\":\"Leer\",\"kind\":\"read\",\"instruction\":\"x\",\"needs\":[],\"uses_files\":true,\"edits_files\":false}]}\n```"
+	steps, err := ParsePlannedSteps(in)
+	if err != nil || len(steps) != 1 || steps[0].ID != "leer" || !steps[0].UsesFiles {
+		t.Fatalf("no se leyó bien: %+v %v", steps, err)
+	}
+	if _, err := ParsePlannedSteps("no es json"); err == nil {
+		t.Error("debería fallar con texto que no es JSON")
+	}
+}
+
+func TestExecutePassesResultsAndSaves(t *testing.T) {
+	a, cl, ag := testApp(t)
+	doc := filepath.Join(a.WorkDir, "enunciado.md")
+	os.WriteFile(doc, []byte("# Práctica"), 0o644)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	flows, _ := LoadFlows(a.WorkDir)
+	f, _ := FindFlow(flows, "memoria")
+	p, err := f.Plan("Haz la memoria de la práctica 3", []string{"enunciado.md"}, a.WorkDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Assign(a.Router)
+
+	var started []int
+	run, err := Execute(context.Background(), a, p, Hooks{OnStepStart: func(i int, _ *Step) { started = append(started, i) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(run.Results) != 3 || len(started) != 3 {
+		t.Fatalf("deberían ejecutarse los 3 pasos: %d", len(run.Results))
+	}
+	// Opus (redactar) recibe el resultado de leer, NO los adjuntos.
+	if len(cl.prompts) != 1 || !strings.Contains(cl.prompts[0], "RESULTADO de agy:gemini-3.8-flash-high") ||
+		strings.Contains(cl.prompts[0], doc) || !strings.Contains(cl.prompts[0], "Haz la memoria de la práctica 3") {
+		t.Fatalf("prompt de redactar inesperado:\n%s", cl.prompts)
+	}
+	// Leer y revisar sí reciben el adjunto.
+	if len(ag.reqs) != 2 || !strings.Contains(ag.prompts[0], doc) || len(ag.reqs[0].AddDirs) != 1 {
+		t.Fatalf("los pasos de Gemini deberían recibir el adjunto: %+v", ag.reqs)
+	}
+	for _, r := range run.Results {
+		if _, err := os.Stat(r.File); err != nil {
+			t.Errorf("no se guardó la salida de %s", r.Step.ID)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(run.Dir, "plan.md")); err != nil {
+		t.Error("debería guardarse plan.md")
+	}
+}
+
+func TestEditsOnlyWhenStepAllows(t *testing.T) {
+	a, cl, _ := testApp(t)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	flows, _ := LoadFlows(a.WorkDir)
+	f, _ := FindFlow(flows, "programar")
+	p, _ := f.Plan("Añade un endpoint", nil, a.WorkDir)
+	p.Assign(a.Router)
+	if _, err := Execute(context.Background(), a, p, Hooks{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(cl.reqs) != 1 || !cl.reqs[0].AllowEdits {
+		t.Fatal("el paso implementar (Sonnet) debería poder editar")
+	}
+}
+
+func TestSlug(t *testing.T) {
+	if s := slug("Haz la memoria de la Práctica 3!!"); s != "haz-la-memoria-de-la-practica-3" {
+		t.Errorf("slug = %q", s)
+	}
+}

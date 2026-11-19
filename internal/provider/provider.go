@@ -14,13 +14,17 @@ import (
 
 // Request es una tarea concreta que se le pide a una IA.
 type Request struct {
-	Prompt    string        // texto de la tarea
-	Model     string        // modelo concreto; vacío = el por defecto de la CLI
-	WorkDir   string        // directorio de trabajo; vacío = el actual
-	AddDirs   []string      // directorios extra que la IA puede leer (archivos adjuntos)
-	SessionID string        // reanudar conversación previa (ahorra tokens de contexto)
-	ReadOnly  bool          // modo plan / solo lectura: la IA no debe editar archivos
-	Timeout   time.Duration // 0 = sin límite propio (se respeta el ctx)
+	Prompt    string   // texto de la tarea
+	Model     string   // modelo concreto; vacío = el por defecto de la CLI
+	WorkDir   string   // directorio de trabajo; vacío = el actual
+	AddDirs   []string // directorios extra que la IA puede leer (archivos adjuntos)
+	SessionID string   // reanudar conversación previa (ahorra tokens de contexto)
+	ReadOnly  bool     // modo plan / solo lectura: la IA no debe editar archivos
+	// AllowEdits deja que la IA edite archivos sin preguntar. Solo en pasos que
+	// el usuario ha aprobado explícitamente (p.ej. "implementar" de un flujo).
+	AllowEdits bool
+	JSONSchema string        // si no está vacío, la respuesta debe cumplir este esquema JSON
+	Timeout    time.Duration // 0 = sin límite propio (se respeta el ctx)
 }
 
 // Usage es el consumo de tokens normalizado entre proveedores.

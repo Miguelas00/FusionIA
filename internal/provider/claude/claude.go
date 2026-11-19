@@ -143,6 +143,12 @@ func args(req provider.Request, format string) []string {
 	if req.ReadOnly {
 		a = append(a, "--permission-mode", "plan")
 	}
+	if req.AllowEdits && !req.ReadOnly {
+		a = append(a, "--permission-mode", "acceptEdits")
+	}
+	if req.JSONSchema != "" {
+		a = append(a, "--json-schema", req.JSONSchema)
+	}
 	for _, d := range req.AddDirs {
 		a = append(a, "--add-dir", d)
 	}
@@ -229,7 +235,8 @@ type result struct {
 		CacheReadInputTokens     int `json:"cache_read_input_tokens"`
 		CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
 	} `json:"usage"`
-	ModelUsage map[string]json.RawMessage `json:"modelUsage"`
+	ModelUsage       map[string]json.RawMessage `json:"modelUsage"`
+	StructuredOutput json.RawMessage            `json:"structured_output"` // con --json-schema
 }
 
 // Parse convierte la salida JSON de Claude Code en una Response.
@@ -250,10 +257,14 @@ func Parse(out []byte) (*provider.Response, error) {
 		model = m
 		break
 	}
+	text := r.Result
+	if len(r.StructuredOutput) > 0 && string(r.StructuredOutput) != "null" {
+		text = string(r.StructuredOutput)
+	}
 	return &provider.Response{
 		Provider:  "claude",
 		Model:     model,
-		Text:      r.Result,
+		Text:      text,
 		SessionID: r.SessionID,
 		Usage: provider.Usage{
 			InputTokens:      r.Usage.InputTokens,

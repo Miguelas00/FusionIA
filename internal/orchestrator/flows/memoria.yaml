@@ -1,0 +1,50 @@
+# Memoria de una práctica de la universidad.
+# Ahorro: Gemini (cuota de sobra) lee TODO el material y lo resume; Opus solo
+# recibe ese resumen y redacta (una sola llamada a Opus). Gemini revisa al final.
+name: memoria
+description: Memoria de una práctica · Gemini lee el material, Opus redacta, Gemini revisa
+steps:
+  - id: leer
+    title: Leer el enunciado y el material
+    kind: read
+    use: [agy:gemini-3.8-flash-high]
+    files: true
+    prompt: |
+      Lee con atención TODO el material adjunto (enunciado, apuntes, código, resultados…).
+      Prepara una ficha detallada para que otra persona pueda redactar la memoria SIN ver el material:
+      1. Objetivo de la práctica y qué pide exactamente el enunciado (apartados, preguntas, formato, extensión, rúbrica si la hay).
+      2. Conceptos teóricos necesarios, explicados brevemente.
+      3. Qué se ha hecho: diseño, decisiones, implementación (incluye los fragmentos de código o configuraciones clave, literalmente).
+      4. Pruebas y resultados (datos, salidas, capturas descritas).
+      5. Problemas encontrados y cómo se resolvieron, si aparecen.
+      Sé fiel al material: no inventes datos. Si falta algo que el enunciado pide, indícalo como "FALTA".
+
+  - id: redactar
+    title: Redactar la memoria
+    kind: academic
+    needs: [leer]
+    show: true
+    prompt: |
+      Redacta la memoria completa de la práctica a partir de la ficha del paso anterior y de esta petición del estudiante:
+      «{{peticion}}»
+      Requisitos:
+      - Sigue la estructura y los apartados que pide el enunciado; si no indica ninguna, usa: Introducción, Objetivos,
+        Marco teórico, Desarrollo, Pruebas y resultados, Conclusiones.
+      - Explica con claridad y rigor, en español académico, como lo haría un buen estudiante (no como una IA).
+      - Usa solo datos de la ficha; donde falte información, deja una marca [COMPLETAR: …].
+      - Formato markdown, listo para pegar en un documento.
+
+  - id: revisar
+    title: Revisar contra el enunciado
+    kind: review
+    use: [agy:gemini-3.8-flash-high]
+    needs: [redactar]
+    files: true
+    show: true
+    prompt: |
+      Revisa la memoria del paso anterior comparándola con el enunciado y el material adjuntos.
+      Devuelve una lista breve y concreta de:
+      - Apartados que pide el enunciado y faltan o están incompletos.
+      - Errores técnicos o datos que no coinciden con el material.
+      - Mejoras de claridad importantes.
+      Si está todo bien, dilo en una línea. No reescribas la memoria.
