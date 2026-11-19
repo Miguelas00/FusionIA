@@ -373,7 +373,8 @@ func (m model) flowView(w int) string {
 			}
 			info += stDim.Render(fmt.Sprintf(" · %s… %s", act, time.Since(st.started).Round(time.Second)))
 		}
-		rows = append(rows, fmt.Sprintf("%s %s  %s", icon, style.Render(pad(fmt.Sprintf("%d. %s", i+1, truncate(s.Title, 34)), 38)), info))
+		row := fmt.Sprintf("%s %s  %s", icon, style.Render(pad(fmt.Sprintf("%d. %s", i+1, truncate(s.Title, 34)), 38)), info)
+		rows = append(rows, lipgloss.NewStyle().MaxWidth(max(20, w-6)).Render(row)) // recortar, no partir
 	}
 	panel := stPlan.Width(w - 2).Render(strings.Join(rows, "\n") + "\n" + stDim.Render("Esc para cancelar"))
 	if fr.lastLive >= 0 && fr.states[fr.lastLive].status == "en curso" && fr.states[fr.lastLive].live != "" {

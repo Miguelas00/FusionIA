@@ -254,6 +254,7 @@ func TestParallelStepsInFlowView(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	m := newModel(testApp(t), "dark", nil, nil)
 	m.welcomed = true
+	m.width = 140
 	m = press(m, "/flujo investigar La historia de internet")
 	p := m.review
 	m.review = nil
