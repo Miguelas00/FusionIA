@@ -122,6 +122,7 @@ internal/router/                clasificador de tareas, reglas, @override, expli
 internal/runner/                ejecuta la cadena con fallback y registra uso
 internal/usage/                 usage.jsonl + quota.json (estado global)
 demos/fase-N.sh / .tape         demo reproducible de cada fase (vhs → GIF)
+docs/flujos.md                  cómo crear flujos propios; docs/ejemplos/ con flujos de ejemplo
 PLAN.md                         plan de ataque por fases
 CONTEXT_IA.md                   ESTE archivo
 CLAUDE.md / AGENTS.md           apuntan aquí para que Claude Code y agy lo lean solos
@@ -192,9 +193,9 @@ Previsto: `internal/orchestrator/` y `internal/workspace/` (fase 3), `internal/c
       salidas en `.batuta/runs/<fecha>-<título>/` (plan.md + un .md por paso); solo pasos `edits` pueden editar
 - [x] Progreso en vivo (✓ ⠸ ·) y resultado final en markdown; el resultado entra en la conversación (se puede seguir)
 **Segunda mitad (tras el checkpoint):**
-- [ ] Pasos independientes en paralelo
-- [ ] CLI: `batuta flujos`, `batuta flujo <nombre> "…"`, `batuta plan "…"` (con confirmación o `-y`)
-- [ ] Documentar cómo crear flujos propios + ejemplo
+- [x] Pasos independientes en paralelo (máx. 3); si uno falla se cancelan los demás
+- [x] CLI: `batuta flujos`, `batuta flujo <nombre> "…"`, `batuta plan "…"` (con confirmación o `-y`, `-dry-run`)
+- [x] Guía `docs/flujos.md` + ejemplo `docs/ejemplos/estudiar.yaml` (validado por test)
 - [ ] GIF de la demo
 
 ### Fase 4 — Ahorro avanzado

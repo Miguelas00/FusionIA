@@ -248,3 +248,19 @@ func TestErrorCancelsTheRest(t *testing.T) {
 		}
 	}
 }
+
+func TestDocExamplesAreValid(t *testing.T) {
+	files, _ := filepath.Glob("../../docs/ejemplos/*.yaml")
+	if len(files) == 0 {
+		t.Fatal("no se encontraron ejemplos en docs/ejemplos")
+	}
+	for _, f := range files {
+		b, _ := os.ReadFile(f)
+		if _, err := ParseFlow(b); err != nil {
+			t.Errorf("%s no es un flujo válido: %v", f, err)
+		}
+	}
+	if _, err := ParseFlow([]byte("name: x\nsteps: [{id: a, kind: read}]")); err == nil {
+		t.Error("un paso sin prompt debería dar error")
+	}
+}

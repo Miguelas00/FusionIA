@@ -27,5 +27,14 @@ go build -o bin/batuta ./cmd/batuta
 ./bin/batuta providers | quota | config [init]
 ```
 
+### Trabajos de varios pasos (fase 3)
+```bash
+./bin/batuta flujos                                          # memoria, investigar, programar…
+./bin/batuta flujo memoria -f enunciado.pdf "Práctica 3"     # Gemini lee → Opus redacta → Gemini revisa
+./bin/batuta plan "Investiga X y escríbeme un informe"       # Batuta divide la tarea en pasos
+```
+En la interfaz: `/flujo memoria …` o `/plan …`, revisas el plan (←→ cambia la IA de un paso) y Enter.
+Puedes crear tus propios flujos: ver [docs/flujos.md](docs/flujos.md).
+
 Las reglas se cambian con `batuta config init` (crea `~/.config/batuta/config.yaml`)
 o con `.batuta/config.yaml` dentro de un proyecto.

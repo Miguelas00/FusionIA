@@ -111,6 +111,14 @@ func ParseFlow(b []byte) (Flow, error) {
 	if f.Name == "" {
 		return f, fmt.Errorf("falta 'name'")
 	}
+	for i, st := range f.Steps {
+		if strings.TrimSpace(st.Prompt) == "" {
+			return f, fmt.Errorf("el paso %d (%q) no tiene 'prompt'", i+1, st.ID)
+		}
+		if st.Kind == "" {
+			return f, fmt.Errorf("el paso %d (%q) no tiene 'kind' (read, write, academic, code, review, plan, simple)", i+1, st.ID)
+		}
+	}
 	if _, err := f.Plan("prueba", nil, ""); err != nil {
 		return f, err
 	}
