@@ -47,6 +47,10 @@ parar_al: 95
 # mitad), los pasos idénticos se reutilizan sin gastar nada. 0 = desactivada.
 cache_horas: 24
 
+# Si una tarea de Claude va a gastar más de estos tokens (según tu uso real y lo
+# que le pasas), Batuta pregunta antes de lanzarla. -1 = no avisar nunca.
+aviso_tokens: 100000
+
 # Tiempo que un destino se considera "sin cuota" tras un error de límite.
 quota_cooldown: 1h
 

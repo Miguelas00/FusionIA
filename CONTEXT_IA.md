@@ -68,6 +68,9 @@ compartir cuentas ni ofrecerlo como servicio en la nube con suscripciones ajenas
 | Orquestación | Flujos YAML + planificador automático; **la IA de cada paso la decide el router**, no el planificador; el usuario aprueba el plan | Control y gasto predecible. El planificador solo propone pasos y tipos. |
 | Planificador | **Gemini Flash Low** en carpeta vacía con `--json-schema` | Flash High piensa de más (~160 s, 29k tokens) para el mismo plan; Low tarda ~7 s. Carpeta vacía: no se pone a explorar. |
 | Paso a paso | Cada paso recibe **solo los resultados** de los pasos que necesita (máx. 24k caracteres cada uno) y los adjuntos solo si los lee | El caro (Opus) nunca recibe el material completo, solo la ficha de Gemini. |
+| Modo ligero | Solo en tareas claramente de texto (palabras clave de traducir/redactar, o pasos de flujo sin archivos); en el chat se queda en la carpeta del proyecto | Las sesiones de Claude van ligadas a la carpeta: cambiarla rompería `--resume`. Ante la duda, con herramientas. |
+| Cuota | Fuente: `rate_limit_event` de Claude; parar al 95 % | Mejor no llegar al tope (y nunca al uso extra de pago). |
+| Caché | Solo planes/planificador, 24 h | En el chat repetir una pregunta suele significar "otra respuesta". |
 | Router v1 | **Reglas por palabras clave + tamaño de entrada**, sin llamar a ninguna IA para decidir | Decidir no gasta cuota y es predecible. Las reglas viven en YAML y el usuario las cambia. |
 | Estado de cuotas y uso | **Global** en `~/.local/state/batuta/` (`quota.json`, `usage.jsonl`), no por proyecto | Las cuotas son de la cuenta, no del proyecto. `BATUTA_STATE_DIR` lo cambia (tests/demos). |
 | Cuota de Claude | Por **cuenta** (si se agota, todos sus modelos); en agy, por **modelo** | Así funciona cada suscripción. Configurable en `internal/usage` (`accountWide`). |
@@ -109,6 +112,7 @@ Usuario (TUI / CLI)
 
 ```
 cmd/batuta/main.go              CLI: TUI (sin argumentos, -c para continuar), prompt, route, providers, quota, config
+internal/cache/                 caché de pasos de planes (24 h)
 internal/orchestrator/          planes, flujos (flows/*.yaml embebidos), planificador automático y ejecutor
 internal/conversation/          conversaciones: turnos, sesiones por IA, contexto perdido, guardado en disco
 internal/app/                   une proveedores + config + router + cuotas (lo usan CLI y TUI)
@@ -198,10 +202,19 @@ Previsto: `internal/orchestrator/` y `internal/workspace/` (fase 3), `internal/c
 - [x] Guía `docs/flujos.md` + ejemplo `docs/ejemplos/estudiar.yaml` (validado por test)
 - [x] GIF de la demo (`demos/fase-3.gif`)
 
-### Fase 4 — Ahorro avanzado
-- [ ] Caché por hash; reutilización de sesiones
-- [ ] Estimación de tokens antes de llamar
-- [ ] Estadísticas y ajuste de reglas según uso real
+### Fase 4 — Ahorro y estadísticas (rama `fase-4-ahorro`, PR #4) — completa, esperando visto bueno
+- [x] **Modo ligero** (⚡): tareas de solo texto sin herramientas ni MCP (`--tools "" --strict-mcp-config`) y, si no hay
+      sesión que mantener, en carpeta vacía. Claude: ~34k → ~3,7k tokens por llamada. Pasos de flujo que no leen archivos
+      (Opus redactando la memoria) ≈ 7k. `modo_ligero: false` lo desactiva. ⛔ Nunca `--bare` (exige API key de pago).
+- [x] **Cuota real de Claude** leída del `rate_limit_event` de stream-json (5 h y semanal + renovación): barra de estado,
+      bienvenida, `/cuota`, `batuta quota`. El router deja de usar Claude al llegar a `parar_al` (95 %).
+      ⛔ Si la cuenta empieza a cobrar «uso extra» (overage), se bloquea Claude.
+- [x] **Estadísticas**: `/uso` y `batuta uso [-dias N]` (por IA, modelo, tipo, día; % hecho por Gemini; ahorro del modo ligero)
+- [x] **Caché** de pasos de planes y planificador (24 h, `cache_horas`): relanzar un plan reutiliza pasos idénticos
+      (clave incluye el contenido de los adjuntos). `n` en la aprobación / `-sin-cache` para rehacer.
+- [x] **Avisos de gasto**: estimación por llamada con la mediana de tu uso real; si una tarea de Claude supera `aviso_tokens`
+      (100k) se pide confirmación (Enter / `g` = hacerla con Gemini / Esc). El plan enseña la estimación por paso.
+- [ ] Cuota de agy: su CLI no la informa (solo la app); pendiente si algún día la expone
 
 ### Fase 5 — Más IAs
 - [ ] Gemini CLI, Codex CLI (ChatGPT), Ollama (local, gratis)
@@ -211,10 +224,10 @@ Previsto: `internal/orchestrator/` y `internal/workspace/` (fase 3), `internal/c
 
 ## 7. Estado actual y siguiente paso
 
-**Estado**: **Fase 3 completa** (rama `fase-3-orquestacion`, PR #3): flujos, `/plan`, aprobación, ejecución en
-paralelo, CLI de flujos, guía de flujos propios y GIF. **Esperando visto bueno** para hacer merge.
+**Estado**: Fase 3 mergeada (PR #3). **Fase 4 completa** (rama `fase-4-ahorro`, PR #4): modo ligero, cuota real de
+Claude, estadísticas, caché y avisos de gasto. **Esperando visto bueno** para hacer merge.
 
-**Siguiente paso**: tras el merge, presentar el plan detallado de la fase 4 (ahorro y estadísticas).
+**Siguiente paso**: tras el merge, presentar el plan detallado de la fase 5 (más IAs y distribución).
 
 **Pendientes conocidos**
 - La sesión de `agy` puede caducar: Batuta lo detecta (`ErrAuth`) y pasa a otra IA; hay que volver a abrir `agy` para iniciar sesión.
@@ -261,6 +274,10 @@ con `@agy:gemini-3.8-flash-low` en las pruebas reales. Ojo con las frases de pru
 
 ## 9. Bitácora
 
+- **2026-11-19** — **Fase 3 mergeada (PR #3).** Fase 4 completa: modo ligero (medido: Claude 33.686 → 3.691 tokens
+  por llamada), cuota real de Claude (5 h 48 %, semana 34 % al probar) con parada al 95 % y bloqueo de uso extra,
+  `/uso`/`batuta uso`, caché de pasos (2ª ejecución: 0 s, 0 tokens), avisos de tareas caras. Hallazgo: `--bare`
+  ignora la suscripción y exige API key → prohibido (test). Ojo: esta propia sesión de Claude Code gasta la misma cuota.
 - **2026-11-19** — Fase 3 completada: pasos en paralelo (máx. 3, cancelación si uno falla), CLI `flujos/flujo/plan`,
   guía `docs/flujos.md` con ejemplos `estudiar` y `pros-contras` (validados por test), planificador tolerante a JSON
   imperfecto con un reintento, GIF. Probado con Gemini: paralelo real (2 pasos a la vez, 13 s en total).

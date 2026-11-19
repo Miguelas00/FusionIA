@@ -88,6 +88,9 @@ type Config struct {
 	StopAt float64 `yaml:"parar_al"`
 	// CacheHours: horas que se guardan los resultados de pasos de planes (0 = sin caché).
 	CacheHours *int `yaml:"cache_horas"`
+	// WarnTokens: si una tarea de Claude se estima por encima de esto, se pide
+	// confirmación antes de lanzarla. 0 = 100.000 por defecto; -1 = nunca avisar.
+	WarnTokens int `yaml:"aviso_tokens"`
 
 	// Sources son los archivos que se han cargado (para mostrarlos).
 	Sources []string `yaml:"-"`
@@ -152,6 +155,9 @@ func Merge(base, over *Config) *Config {
 	out.Rules = append(append([]Rule{}, over.Rules...), base.Rules...)
 	if len(over.Default) > 0 {
 		out.Default = over.Default
+	}
+	if over.WarnTokens != 0 {
+		out.WarnTokens = over.WarnTokens
 	}
 	if over.CacheHours != nil {
 		out.CacheHours = over.CacheHours
@@ -218,4 +224,15 @@ func (c *Config) CacheTTL() time.Duration {
 		return 24 * time.Hour
 	}
 	return time.Duration(*c.CacheHours) * time.Hour
+}
+
+// WarnAt: umbral de aviso de gasto (0 = nunca).
+func (c *Config) WarnAt() int {
+	switch {
+	case c.WarnTokens < 0:
+		return 0
+	case c.WarnTokens == 0:
+		return 100000
+	}
+	return c.WarnTokens
 }

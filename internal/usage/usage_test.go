@@ -120,3 +120,24 @@ func TestSummarizeAndReport(t *testing.T) {
 		t.Error("sin datos debería decirlo")
 	}
 }
+
+func TestCallTokensUsesHistory(t *testing.T) {
+	s, _ := Open(t.TempDir())
+	opus := config.Target{Provider: "claude", Model: "opus"}
+	if got := s.CallTokens(opus, false); got != 60000 {
+		t.Fatalf("sin historial, Opus ≈ 60k: %d", got)
+	}
+	if got := s.CallTokens(opus, true); got != 4000 {
+		t.Fatalf("ligero ≈ 4k: %d", got)
+	}
+	for _, n := range []int{50000, 52000, 54000, 90000} {
+		s.Record(Entry{Target: "claude:opus", OK: true, Tokens: n})
+	}
+	s.Record(Entry{Target: "claude:opus", OK: true, Tokens: 1, Cached: true}) // no cuenta
+	if got := s.CallTokens(opus, false); got != 54000 {
+		t.Fatalf("debería usar la mediana real (54000): %d", got)
+	}
+	if got := s.EstimateTask(opus, false, 100000); got != 154000 {
+		t.Fatalf("estimación con entrada grande: %d", got)
+	}
+}

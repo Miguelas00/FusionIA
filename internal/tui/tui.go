@@ -134,6 +134,7 @@ type model struct {
 	attachments []string // rutas absolutas para el próximo mensaje
 
 	claudeLimits *provider.Limits // última cuota conocida de Claude
+	confirm      *pendingTask     // tarea cara esperando confirmación
 
 	// Orquestación (fase 3)
 	flows        []orchestrator.Flow
@@ -248,6 +249,9 @@ func (m model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	// Plan esperando aprobación: las teclas son para la pantalla del plan.
 	if m.review != nil {
 		return m.handleReviewKey(k)
+	}
+	if m.confirm != nil {
+		return m.handleConfirmKey(k)
 	}
 	// Menú abierto: las flechas, Tab, Enter y Esc son para el menú.
 	if len(m.sugs) > 0 {
@@ -379,6 +383,29 @@ func (m model) submit(text string) (tea.Model, tea.Cmd) {
 	}
 	task.Light = app.LightForChat(d, task) && m.app.Cfg.LightModeOn()
 
+	dec := renderDecision(d)
+	if task.Light {
+		dec += stDim.Render("  · ") + stLight.Render("⚡ ligero")
+	}
+	// ¿Tarea cara de Claude? Preguntar antes de gastar.
+	if t0 := d.Chain[0]; usage.IsClaude(t0) && m.app.Store != nil && m.app.Cfg.WarnAt() > 0 {
+		if est := m.app.Store.EstimateTask(t0, task.Light, d.InputTokens); est >= m.app.Cfg.WarnAt() {
+			m.confirm = &pendingTask{task: task, d: d, est: est}
+			return m, tea.Println(m.wrap(echo + "\n" + dec))
+		}
+	}
+	return m.launch(task, d, echo+"\n"+dec)
+}
+
+// pendingTask: tarea cara esperando confirmación.
+type pendingTask struct {
+	task app.Task
+	d    router.Decision
+	est  int
+}
+
+// launch ejecuta una tarea ya decidida (con la memoria de la conversación).
+func (m model) launch(task app.Task, d router.Decision, header string) (tea.Model, tea.Cmd) {
 	ctx, cancel := context.WithCancel(context.Background())
 	m.busy, m.cancel, m.started = true, cancel, time.Now()
 	m.busyTarget, m.live, m.activity = d.Chain[0].String(), "", "pensando"
@@ -401,11 +428,50 @@ func (m model) submit(text string) (tea.Model, tea.Cmd) {
 		})
 		return resultMsg{task: task, res: res, err: err}
 	}
-	dec := renderDecision(d)
-	if task.Light {
-		dec += stDim.Render("  · ") + stLight.Render("⚡ ligero")
+	if header == "" {
+		return m, tea.Batch(run, m.spin.Tick)
 	}
-	return m, tea.Sequence(tea.Println(m.wrap(echo+"\n"+dec)), tea.Batch(run, m.spin.Tick))
+	return m, tea.Sequence(tea.Println(m.wrap(header)), tea.Batch(run, m.spin.Tick))
+}
+
+// handleConfirmKey: Enter sigue, g lo hace con Gemini, Esc cancela.
+func (m model) handleConfirmKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+	p := m.confirm
+	switch k.String() {
+	case "enter", "s":
+		m.confirm = nil
+		return m.launch(p.task, p.d, "")
+	case "g":
+		m.confirm = nil
+		for _, t := range m.rankedTargets() {
+			if !usage.IsClaude(t) {
+				p.d = router.Decision{Kind: p.d.Kind, Rule: "elegida por ti", Forced: true, Chain: []config.Target{t}}
+				p.task.Light = false
+				return m.launch(p.task, p.d, stDim.Render("  ↳ cambiado a ")+providerStyle(t.String()).Render(t.String()))
+			}
+		}
+		return m, tea.Println(stErr.Render("  ✗ no hay ninguna IA de Gemini disponible"))
+	case "esc", "ctrl+c", "n":
+		m.confirm = nil
+		return m, tea.Println(stDim.Render("  Cancelado: no se ha gastado nada."))
+	}
+	return m, nil
+}
+
+func (m model) confirmView(w int) string {
+	p := m.confirm
+	t := p.d.Chain[0].String()
+	lines := []string{
+		stWarn.Render("⚠ Tarea cara: ") + "irá a " + providerStyle(t).Render(t) +
+			" y gastará unos " + stBold.Render(thousands(p.est)+" tokens") + " de tu cuota de Claude",
+	}
+	if q := m.quotaBadge(); q != "" {
+		lines = append(lines, stDim.Render("  Ahora mismo: ")+q)
+	}
+	lines = append(lines, "",
+		stUser.Render("Enter")+stDim.Render(" seguir · ")+stUser.Render("g")+stDim.Render(" hacerla con Gemini (cuota de sobra) · ")+
+			stUser.Render("Esc")+stDim.Render(" cancelar")+stDim.Render("   (umbral: aviso_tokens en la config)"))
+	return stPlan.BorderForeground(colWarn).Width(w - 2).Render(strings.Join(lines, "\n"))
 }
 
 func (m model) handleResult(r resultMsg) (tea.Model, tea.Cmd) {
@@ -665,6 +731,9 @@ func (m model) View() string {
 	// 0. Plan esperando aprobación: ocupa la zona de abajo.
 	if m.review != nil {
 		return m.reviewView(w)
+	}
+	if m.confirm != nil {
+		return m.confirmView(w)
 	}
 
 	// 1. Respuesta en vivo + qué está haciendo la IA

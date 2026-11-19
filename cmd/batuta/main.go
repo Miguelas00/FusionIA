@@ -218,6 +218,19 @@ func cmdRun(ctx context.Context, args []string, dryRun bool) int {
 		}
 		return 0
 	}
+	if t0 := d.Chain[0]; usage.IsClaude(t0) && a.Cfg.WarnAt() > 0 {
+		if est := a.Store.EstimateTask(t0, task.Light, d.InputTokens); est >= a.Cfg.WarnAt() {
+			fmt.Fprintln(os.Stderr, yellow(fmt.Sprintf("⚠ Tarea cara: %s gastará unos %s tokens de tu cuota de Claude.", t0, usage.Thousands(est))))
+			if st, _ := os.Stdin.Stat(); st != nil && st.Mode()&os.ModeCharDevice != 0 {
+				fmt.Fprint(os.Stderr, "¿Seguir? [s/N] ")
+				line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+				if l := strings.ToLower(strings.TrimSpace(line)); l != "s" && l != "si" && l != "sí" && l != "y" {
+					fmt.Fprintln(os.Stderr, "Cancelado: no se ha gastado nada. (Prueba con @agy:gemini-3.8-flash-high …)")
+					return 0
+				}
+			}
+		}
+	}
 	if !*quiet && !*asJSON {
 		light := ""
 		if task.Light {
