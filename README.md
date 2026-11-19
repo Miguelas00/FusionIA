@@ -1,5 +1,7 @@
 # Batuta
 
+**⛔ REGLA Nº 1: NUNCA usar APIs de pago.** Solo las suscripciones que tenemos, vía sus CLIs oficiales. Ver CONTEXT_IA.md.
+
 Orquestador de terminal que dirige varias IAs (Claude Code, Antigravity y más)
 **usando tus suscripciones**, no APIs: cada tarea va a la IA que mejor y más
 barato la hace, de forma automática, y siempre puedes forzar la elección.

@@ -5,7 +5,7 @@
 //	batuta -f informe.pdf "resume esto"  adjuntar archivos (la IA los lee)
 //	batuta route "prompt"                ver qué IA elegiría, sin gastar cuota
 //	batuta providers                     CLIs instaladas y sus modelos
-//	batuta quota [reset [clave]]         ver / borrar destinos sin cuota
+//	batuta quota [mark|reset …]          ver / marcar / borrar destinos sin cuota
 //	batuta config [init]                 ver config efectiva / crear la global
 //
 // La TUI interactiva llega en la fase 2.
@@ -88,6 +88,7 @@ Uso:
   batuta route [opciones] "prompt"   ver qué IA elegiría (no gasta cuota)
   batuta providers                   CLIs instaladas y modelos disponibles
   batuta quota                       destinos marcados sin cuota
+  batuta quota mark destino [5h]     avisar de que una IA está sin cuota
   batuta quota reset [clave]         borrar marca de cuota (todas o una)
   batuta config                      config efectiva y archivos cargados
   batuta config init                 crear ~/.config/batuta/config.yaml editable
@@ -224,6 +225,8 @@ func cmdRun(ctx context.Context, args []string, dryRun bool) int {
 					why = "sin sesión iniciada (abre `" + from.Provider + "` e inicia sesión)"
 				case errors.Is(err, provider.ErrNotInstalled):
 					why = "no instalado"
+				case errors.Is(err, provider.ErrPaidAPI):
+					why = "BLOQUEADO: no está usando tu suscripción (nunca se usan APIs de pago)"
 				}
 				fmt.Fprintln(os.Stderr, yellow(fmt.Sprintf("⚠ %s %s → pruebo el siguiente", from, why)))
 			}
@@ -314,6 +317,31 @@ func cmdQuota(args []string) int {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1
 	}
+	if len(args) > 0 && args[0] == "mark" {
+		// batuta quota mark agy:claude-sonnet-4-6 [5h]  → avisar a mano de que no hay cuota
+		if len(args) < 2 {
+			fmt.Fprintln(os.Stderr, "uso: batuta quota mark <proveedor[:modelo]> [duración, p.ej. 5h]")
+			return 2
+		}
+		t, err := config.ParseTarget(args[1])
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			return 2
+		}
+		dur := 5 * time.Hour
+		if len(args) > 2 {
+			if dur, err = time.ParseDuration(args[2]); err != nil {
+				fmt.Fprintln(os.Stderr, "error: duración no válida (ejemplos: 30m, 5h, 24h)")
+				return 2
+			}
+		}
+		if err := store.MarkExhausted(t, dur); err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			return 1
+		}
+		fmt.Printf("Marcado %s sin cuota durante %s.\n", usage.QuotaKey(t), dur)
+		return 0
+	}
 	if len(args) > 0 && args[0] == "reset" {
 		key := ""
 		if len(args) > 1 {
@@ -338,7 +366,7 @@ func cmdQuota(args []string) int {
 	for _, s := range st {
 		fmt.Printf("✗ %-30s sin cuota hasta las %s\n", s.Key, s.Until.Local().Format("15:04"))
 	}
-	fmt.Println("\n(batuta quota reset [clave] para quitar la marca)")
+	fmt.Println("\n(batuta quota reset [clave] para quitar la marca · batuta quota mark <destino> [5h] para añadir una)")
 	return 0
 }
 

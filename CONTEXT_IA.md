@@ -8,6 +8,26 @@
 
 ---
 
+## ⛔ REGLA Nº 1 — NUNCA APIs DE PAGO
+
+Batuta usa **única y exclusivamente las suscripciones que ya tenemos** (Claude Pro,
+Antigravity/Google) a través de sus CLIs oficiales. **Prohibido**: claves de API,
+SDKs de pago, Bedrock/Vertex, proveedores que cobren por token, o cualquier cosa
+que pueda generar un cargo. Si una tarea no se puede hacer con lo que tenemos,
+no se hace (o se usa otra IA de las que tenemos).
+
+Cómo lo garantiza el código (`internal/provider/nopaid.go`):
+- A las CLIs **nunca** les llega ninguna variable de API (`ANTHROPIC_API_KEY`,
+  `GEMINI_API_KEY`, `*_API_KEY`, Bedrock, Vertex…): se eliminan del entorno.
+  Comprobado: `claude` con una clave en el entorno pasa a `authMethod: api_key` (pago);
+  a través de Batuta sigue en `claude.ai` (suscripción).
+- Antes de usar `claude` se verifica `claude auth status` → solo se permite
+  `authMethod: claude.ai` + suscripción. Si no, se bloquea (`ErrPaidAPI`).
+- `agy` no tiene comando de estado; la protección es quitar `GEMINI_API_KEY` /
+  `GOOGLE_API_KEY` del entorno (su modo "API key" depende de ellas).
+
+---
+
 ## 1. Qué es Batuta
 
 Un orquestador de terminal (estilo Claude Code / agy) que **combina varias IAs
@@ -22,11 +42,10 @@ ejecuta subtareas → otra revisa.
    usuario puede forzar IA/modelo, aprobar el plan o cambiar reglas.
 4. **Extensible**: añadir una IA nueva = escribir un adaptador, nada más.
 
-**Regla de oro legal (términos de servicio)**: Batuta **solo ejecuta las CLIs
+**Regla legal (términos de servicio)**: Batuta **solo ejecuta las CLIs
 oficiales** (`claude`, `agy`, …) en la máquina del usuario y con su propia sesión.
 **Nunca** extraer tokens OAuth, llamar a endpoints internos, hacer de proxy,
 compartir cuentas ni ofrecerlo como servicio en la nube con suscripciones ajenas.
-Si algún día es SaaS → API keys.
 
 ---
 
@@ -133,6 +152,8 @@ Previsto: `internal/tui/` (fase 2), `internal/orchestrator/` y `internal/workspa
 - [x] Registro de uso en `usage.jsonl`
 - [x] Adjuntos `-f` (la IA los lee del disco; cuentan para el tamaño de entrada)
 - [x] `batuta route` / `-dry-run` (decidir sin gastar)
+- [x] **Bloqueo de APIs de pago** (entorno limpio + verificación de suscripción de Claude)
+- [x] `batuta quota mark <destino> [5h]` para avisar a mano de que una IA está sin cuota
 - [ ] GIF de la demo (falta instalar `vhs` + `ttyd`; el script `demos/fase-1.sh` ya funciona)
 
 ### Fase 2 — TUI estilo Claude Code
@@ -169,6 +190,7 @@ No empezar la fase 2 (TUI) hasta que se apruebe y se haga merge.
 - La sesión de `agy` puede caducar: Batuta lo detecta (`ErrAuth`) y pasa a otra IA; hay que volver a abrir `agy` para iniciar sesión.
 - Los textos de cuota agotada de cada CLI son una suposición (`usage limit`, `rate limit`, `quota`…): ajustar cuando veamos uno real.
 - Coste fijo observado por llamada: claude ~20–25k tokens, agy ~10–22k.
+- En agy la cuota se agota **por modelo** (verificado: sin cuota en un modelo, `gemini-3.8-flash-low` seguía funcionando).
 
 ---
 
@@ -198,6 +220,8 @@ Requisitos: tener `claude` y/o `agy` instalados **y con sesión iniciada**.
 
 ## 9. Bitácora
 
+- **2026-11-19** — Añadida la **REGLA Nº 1: nunca APIs de pago**, con bloqueo en código y
+  verificación de suscripción. Añadido `batuta quota mark`.
 - **2026-11-19** — **Fase 1 terminada** (rama `fase-1-router`, PR pendiente de visto bueno):
   config YAML, router por reglas con explicación, `@override`, fallback por cuota/sesión,
   memoria de cuotas, registro de uso, adjuntos, `route`/`quota`/`config`. Tests de tabla en

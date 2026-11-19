@@ -19,6 +19,7 @@ const maxOutput = 32 << 20
 func Exec(ctx context.Context, dir string, stdin string, name string, args ...string) (stdout []byte, err error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
+	cmd.Env = SafeEnv() // REGLA Nº 1: nunca pasar claves de API de pago a las CLIs
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}
