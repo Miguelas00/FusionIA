@@ -1,0 +1,183 @@
+# CONTEXT_IA — Estado, plan y decisiones de FusionIA
+
+> **Léeme primero.** Este archivo es la memoria compartida del proyecto, tanto
+> para nosotros como para cualquier IA que trabaje en el repo. **Actualízalo al
+> terminar cada sesión de trabajo** (sección "Estado actual" + "Bitácora").
+
+---
+
+## 1. Qué es FusionIA
+
+Un orquestador de terminal (estilo Claude Code / agy) que **combina varias IAs
+usando las suscripciones del usuario, no APIs de pago por token**. Ejemplo:
+Gemini lee 300 páginas de documentación → Claude hace el plan → una IA barata
+ejecuta subtareas → otra revisa.
+
+**Objetivos**
+1. **Ahorrar cuota/tokens**: cada tarea va a la IA/modelo más barato que la haga bien.
+2. **Lo mejor de cada IA**: contexto enorme de Gemini, razonamiento/código de Claude, etc.
+3. **Automático por defecto, controlable siempre**: el router decide solo, pero el
+   usuario puede forzar IA/modelo, aprobar el plan o cambiar reglas.
+4. **Extensible**: añadir una IA nueva = escribir un adaptador, nada más.
+
+**Regla de oro legal (términos de servicio)**: FusionIA **solo ejecuta las CLIs
+oficiales** (`claude`, `agy`, …) en la máquina del usuario y con su propia sesión.
+**Nunca** extraer tokens OAuth, llamar a endpoints internos, hacer de proxy,
+compartir cuentas ni ofrecerlo como servicio en la nube con suscripciones ajenas.
+Si algún día es SaaS → API keys.
+
+---
+
+## 2. Decisiones tomadas (y por qué)
+
+| Decisión | Elección | Motivo |
+|---|---|---|
+| Lenguaje | **Go** | Binario único sin runtime (fácil de distribuir), rápido, concurrencia nativa (goroutines para varias IAs en paralelo), tipado y memoria segura, biblioteca estándar muy completa. |
+| TUI (fase 2) | **Bubble Tea + Lip Gloss + Bubbles + Glamour** (charmbracelet) | El estándar en Go para TUIs modernas tipo Claude Code / agy; Glamour renderiza markdown. |
+| Versión de Go | Fijada en `mise.toml` (1.27.4) | Mismo toolchain para los dos. |
+| Integración con IAs | Ejecutar CLIs oficiales en modo no interactivo con salida JSON | Cumple ToS, no depende de APIs, parseo fiable. |
+| Proveedores iniciales | `claude` (Claude Code) y `agy` (Antigravity) | Son las suscripciones que tenemos. Gemini CLI no se usa por ahora. |
+| Unidad de routing | **(proveedor, modelo)** | `agy` también da Claude Sonnet/Opus con la cuota de Google → si se agota Claude Code, se puede seguir con Claude vía agy. |
+| Seguridad de ejecución | Nunca `sh -c`; argumentos directos; límite de salida; timeouts; sin `--dangerously-skip-permissions` por defecto | Evitar inyección de comandos y procesos descontrolados. |
+
+---
+
+## 3. Arquitectura
+
+```
+Usuario (TUI / CLI)
+      │
+ ORQUESTADOR   divide la petición en tareas y las encadena (flujos)
+      │
+   ROUTER      elige (proveedor, modelo) por reglas + cuotas + coste; el usuario puede forzar
+      │
+ ADAPTADORES   claude · agy · (futuro: gemini, codex, ollama…)  → interfaz provider.Provider
+      │
+ ESPACIO COMPARTIDO  .fusion/: plan, resúmenes, caché, registro de uso
+```
+
+**Ideas clave de ahorro**
+- Pasar **resúmenes**, no textos completos, entre IAs.
+- Compartir por **archivos** en `.fusion/` en vez de reenviar contexto en cada prompt.
+- **Reanudar sesiones** (`--resume` / `--conversation`) en lugar de abrir nuevas.
+- **Caché** por hash (tarea + entradas).
+- **Pocas llamadas**: cada llamada tiene un coste fijo alto (ver §5).
+
+**Control del usuario**
+- `@claude …`, `@agy:gemini-3.8-flash-low …` para forzar.
+- Preferencias en config (`siempre claude para código`).
+- Modo "aprobar plan" antes de ejecutar.
+- El router siempre explica su elección.
+
+---
+
+## 4. Estructura del repo
+
+```
+cmd/fusion/main.go              punto de entrada (de momento modo -p y `providers`)
+internal/provider/provider.go   interfaz Provider + tipos Request/Response/Usage
+internal/provider/exec.go       ejecución segura de CLIs (sin shell, límites)
+internal/provider/claude/       adaptador Claude Code
+internal/provider/agy/          adaptador Antigravity
+internal/provider/parse_test.go tests de parseo con salidas reales
+CONTEXT_IA.md                   ESTE archivo
+CLAUDE.md / AGENTS.md           apuntan aquí para que Claude Code y agy lo lean solos
+```
+
+Previsto: `internal/router/`, `internal/orchestrator/`, `internal/config/`,
+`internal/store/` (caché, uso, .fusion/), `internal/tui/`.
+
+---
+
+## 5. Datos verificados de las CLIs (2026-11-19)
+
+**Claude Code** `claude` (v2.1.328)
+- Llamada: `claude -p --output-format json [--model opus|sonnet|haiku] [--resume <id>] [--permission-mode plan]`, **prompt por stdin**.
+- JSON: `result`, `session_id`, `is_error`, `subtype`, `usage{input_tokens, output_tokens, cache_read_input_tokens, cache_creation_input_tokens}`, `modelUsage{<modelo>: …}`.
+- Coste fijo observado: **~20k tokens por llamada** (system prompt, mayormente en caché). ~6 s con haiku.
+- No hay comando para listar modelos → usamos alias.
+
+**Antigravity** `agy` (v1.5.12)
+- Llamada: `agy --print=<prompt> --output-format json [--model X] [--conversation <id>] [--mode plan]`.
+- ⚠️ **No lee el prompt por stdin** y `-p` seguido de otro flag falla: el prompt debe ir pegado (`--print=...`). Límite práctico ~128 KB por argumento en Linux → para documentos grandes, pasar **rutas de archivos**, no el contenido.
+- JSON: `conversation_id`, `status` ("SUCCESS"), `response`, `usage{input_tokens, output_tokens, thinking_tokens, cache_read_tokens, total_tokens}`.
+- `agy models` (formato `id<TAB>nombre`). Con nuestra suscripción: `gemini-3.8-flash-{high,medium,low}`, `claude-sonnet-4-6`, `claude-opus-4-6-thinking`, `gpt-oss-120b-medium`. **No hay Gemini Pro.**
+- Coste fijo observado: **~10k tokens por llamada**; latencia alta (~25 s con flash-low).
+- Extras útiles: `--json-schema` (salida estructurada), `agy acp` (servidor Agent Client Protocol, para integración persistente futura).
+
+---
+
+## 6. Roadmap
+
+### Fase 0 — Base ✅
+- [x] Repo, Go con mise, estructura, CONTEXT_IA.md
+
+### Fase 1 — MVP de adaptadores (en curso)
+- [x] Interfaz `Provider` + tipos normalizados
+- [x] Adaptador `claude` y adaptador `agy` (probados con llamadas reales)
+- [x] `fusion providers` y `fusion -p "..." -provider X -model Y`
+- [ ] Config (`~/.config/fusion/config.yaml` + `.fusion/config.yaml` del proyecto)
+- [ ] Router v1 por reglas (tamaño de entrada, tipo de tarea, preferencias) + explicación
+- [ ] Sintaxis `@proveedor[:modelo]` para forzar
+- [ ] Fallback automático ante `ErrQuota`
+- [ ] Registro de uso por proveedor/modelo en `.fusion/usage.jsonl`
+
+### Fase 2 — TUI estilo Claude Code
+- [ ] Bubble Tea: input, historial, render markdown (Glamour), spinner por IA
+- [ ] Panel de "quién está haciendo qué" + tokens consumidos
+- [ ] Comandos `/model`, `/provider`, `/plan`, `/usage`
+
+### Fase 3 — Orquestación
+- [ ] Planificador: dividir petición en pasos (con `--json-schema` para que el plan salga estructurado)
+- [ ] Espacio compartido `.fusion/` (plan.md, resúmenes, artefactos)
+- [ ] Flujos predefinidos: `investigar`, `programar`, `documento`, `revisar`
+- [ ] Modo "aprobar plan" y edición de asignaciones antes de ejecutar
+- [ ] Ejecución en paralelo de pasos independientes
+
+### Fase 4 — Ahorro avanzado
+- [ ] Caché por hash; reutilización de sesiones
+- [ ] Estimación de tokens antes de llamar
+- [ ] Estadísticas y ajuste de reglas según uso real
+
+### Fase 5 — Más IAs
+- [ ] Gemini CLI, Codex CLI (ChatGPT), Ollama (local, gratis)
+- [ ] Explorar ACP (`agy acp`) para sesiones persistentes sin relanzar procesos
+
+---
+
+## 7. Estado actual y siguiente paso
+
+**Estado**: Fase 1 a medias. Adaptadores funcionando y testeados. Sin router ni TUI.
+
+**Siguiente paso recomendado**: `internal/config` + `internal/router` (reglas v1)
+y conectar `fusion -p` al router cuando no se pase `-provider`.
+
+---
+
+## 8. Cómo trabajar en el repo
+
+```bash
+mise install                    # instala Go fijado en mise.toml
+go test ./...                   # tests
+go build -o bin/fusion ./cmd/fusion
+./bin/fusion providers          # comprueba CLIs y modelos
+./bin/fusion -p "hola" -provider agy -model gemini-3.8-flash-low
+```
+
+Requisitos: tener `claude` y/o `agy` instalados **y con sesión iniciada**.
+
+**Convenciones**
+- Código y comentarios en español; identificadores en inglés.
+- Cada IA nueva = subpaquete en `internal/provider/<nombre>/` que implemente `Provider`.
+- Tests de parseo con salidas reales recortadas (sin IDs sensibles).
+- Nada de shell en ejecución de procesos; nada de secretos en el repo.
+- Commits pequeños y descriptivos; actualizar este archivo al acabar.
+
+---
+
+## 9. Bitácora
+
+- **2026-11-19** — Definida la idea, arquitectura y decisiones (Go, Bubble Tea,
+  CLIs oficiales). Verificado el formato JSON de `claude` y `agy`. Implementados
+  interfaz `Provider`, ejecución segura, adaptadores `claude` y `agy`, comando
+  `fusion` mínimo y tests de parseo. Todo probado con llamadas reales.

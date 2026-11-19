@@ -1,0 +1,14 @@
+# binarios
+/bin/
+*.exe
+# datos locales de ejecución (caché, uso, sesiones)
+.fusion/
+# entorno / secretos
+.env
+.env.*
+# editores y SO
+.vscode/
+.idea/
+.DS_Store
+# ajustes locales de agentes
+.claude/settings.local.json
