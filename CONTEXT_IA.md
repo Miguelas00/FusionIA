@@ -175,7 +175,7 @@ Previsto: `internal/orchestrator/` y `internal/workspace/` (fase 3), `internal/c
 - [x] Respuestas en vivo (`stream-json`): vista previa con las últimas líneas + qué está haciendo la IA (leyendo, editando…)
 - [x] Pantalla limpia al entrar
 - [x] Adjuntar archivos desde la TUI: `/adjuntar` con explorador de carpetas en el menú, `/quitar`; la IA los lee del disco
-- [ ] GIF de la demo
+- [x] GIF de la demo: `demos/fase-2.gif` (grabar: `mise exec vhs@0.12.1 ttyd@1.7.7 -- vhs demos/fase-2.tape`, usa solo Gemini)
 
 ### Fase 3 — Orquestación
 - [ ] Planificador: dividir petición en pasos (con `--json-schema` para que el plan salga estructurado)
@@ -197,10 +197,10 @@ Previsto: `internal/orchestrator/` y `internal/workspace/` (fase 3), `internal/c
 
 ## 7. Estado actual y siguiente paso
 
-**Estado**: Fase 2: interfaz rediseñada según el feedback (logo, menús `/` y `@`, caja abajo) y **memoria de
-conversación** hecha (rama `fase-2-tui`, PR #2). **Esperando visto bueno** del usuario.
+**Estado**: **Fase 2 completa** (rama `fase-2-tui`, PR #2): interfaz estilo Claude Code/agy, menús `/` y `@`,
+memoria de conversación, respuestas en vivo, adjuntos y GIF. **Esperando visto bueno** para hacer merge.
 
-**Siguiente paso**: según decida el usuario: terminar la fase 2 (respuestas en vivo, adjuntos, GIF) o pasar a la fase 3.
+**Siguiente paso**: tras el merge, presentar el plan detallado de la fase 3 (orquestación) y esperar aprobación.
 
 **Pendientes conocidos**
 - La sesión de `agy` puede caducar: Batuta lo detecta (`ErrAuth`) y pasa a otra IA; hay que volver a abrir `agy` para iniciar sesión.
@@ -245,6 +245,8 @@ con `@agy:gemini-3.8-flash-low` en las pruebas reales. Ojo con las frases de pru
 
 ## 9. Bitácora
 
+- **2026-11-19** — Fase 2 completada: pantalla limpia al entrar, respuestas en vivo (stream-json de claude y agy),
+  `/adjuntar` con explorador de carpetas y `/quitar`, GIF de la demo con vhs (solo Gemini).
 - **2026-11-19** — Checkpoint aprobado con cambios: caja abajo del todo, menús `/` y `@`, tarjeta con logo.
   Hecha la memoria de conversación (sesiones por IA + contexto perdido + seguimientos + guardado, `/nueva`,
   `/reanudar`, `batuta -c`). Verificado: Opus recuerda vía `--resume`; Gemini sin sesión recibe el contexto y

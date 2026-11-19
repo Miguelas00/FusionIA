@@ -6,7 +6,9 @@ Orquestador de terminal que dirige varias IAs (Claude Code, Antigravity y más)
 **usando tus suscripciones**, no APIs: cada tarea va a la IA que mejor y más
 barato la hace, de forma automática, y siempre puedes forzar la elección.
 
-> Estado: fase 2 en curso (interfaz de terminal). Ver [PLAN.md](PLAN.md) y [CONTEXT_IA.md](CONTEXT_IA.md).
+> Estado: fase 2 (interfaz de terminal con memoria). Ver [PLAN.md](PLAN.md) y [CONTEXT_IA.md](CONTEXT_IA.md).
+
+![Demo de Batuta](demos/fase-2.gif) Ver [PLAN.md](PLAN.md) y [CONTEXT_IA.md](CONTEXT_IA.md).
 
 ## Requisitos
 - [mise](https://mise.jdx.dev) (instala la versión de Go del proyecto)
