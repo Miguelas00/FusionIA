@@ -224,18 +224,12 @@ Previsto: `internal/orchestrator/` y `internal/workspace/` (fase 3), `internal/c
 
 ## 7. Estado actual y siguiente paso
 
-**Estado**: Fase 3 mergeada (PR #3). **Fase 4 completa** (rama `fase-4-ahorro`, PR #4): modo ligero, cuota real de
-Claude, estadísticas, caché y avisos de gasto. **Esperando visto bueno** para hacer merge.
+**Estado**: Fases 0-4 mergeadas (PR #4 mergeado el 2026-11-19). Rama `fase-5-mas-ias` creada desde `main`.
+**Decisión del usuario**: solo tiene suscripciones de **Claude Pro y Google/Gemini**. **No hay ChatGPT → Codex CLI queda descartado**
+(sería API de pago). Fase 5 = Gemini CLI (cuenta Google, OAuth en `~/.gemini/`; el shim de mise no tiene versión fijada),
+Ollama (local, gratis; no instalado) y distribución (GoReleaser + instalador) + explorar `agy acp`.
 
-**Siguiente paso** (para el próximo chat):
-1. Preguntar si se ha hecho merge del **PR #4** (fase 4). Si el usuario lo aprueba y no está hecho, hacerlo
-   (`gh pr merge 4 --merge`), borrar la rama y crear `fase-5-...` desde `main`.
-2. **Pregunta abierta al usuario**: ¿tienen suscripción de **ChatGPT (Plus/Pro)**? Solo entonces se añade Codex CLI
-   (está instalado en el equipo de Pablo vía mise). Sin suscripción NO, porque sería API de pago.
-3. Presentar el plan detallado de la **fase 5** y esperar visto bueno: adaptadores Codex CLI (si hay suscripción),
-   Gemini CLI (cuenta de Google; ahora el atajo de mise no tiene versión configurada) y Ollama (local, gratis);
-   distribución con GoReleaser + script de instalación; explorar `agy acp`. Cada adaptador nuevo debe pasar el
-   bloqueo de APIs de pago (`internal/provider/nopaid.go`) y, si su CLI lo permite, verificar que usa suscripción.
+**Siguiente paso**: presentar el plan detallado de la fase 5 y esperar visto bueno antes de programar.
 
 **Forma de trabajar acordada con el usuario** (respetarla en los próximos chats):
 - Responder siempre en **español**.
