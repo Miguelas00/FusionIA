@@ -91,3 +91,21 @@ func TestFallbackOnAuth(t *testing.T) {
 		t.Fatalf("debería pasar a claude si agy no tiene sesión: %+v %v", res, err)
 	}
 }
+
+type streamer struct{ fake }
+
+func (s *streamer) RunStream(_ context.Context, req provider.Request, on func(provider.Event)) (*provider.Response, error) {
+	on(provider.Event{Text: "ho"})
+	on(provider.Event{Text: "la"})
+	return &provider.Response{Provider: s.name, Text: "hola"}, nil
+}
+
+func TestStreamingUsedWhenAvailable(t *testing.T) {
+	s := &streamer{fake{name: "agy"}}
+	var got string
+	r := &Runner{Providers: map[string]provider.Provider{"agy": s}, OnEvent: func(_ config.Target, e provider.Event) { got += e.Text }}
+	res, err := r.Run(context.Background(), router.Decision{Chain: []config.Target{tg("agy")}}, provider.Request{})
+	if err != nil || res.Text != "hola" || got != "hola" || s.calls != 0 {
+		t.Fatalf("debería usar RunStream y pasar los trozos: %q %+v %v", got, res, err)
+	}
+}

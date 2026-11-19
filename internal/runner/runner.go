@@ -23,6 +23,11 @@ type Runner struct {
 	// OnFallback se llama cuando un destino falla (cuota, sesión, no instalada)
 	// y se pasa al siguiente.
 	OnFallback func(from config.Target, err error)
+	// Before permite ajustar la petición para cada destino antes de lanzarla
+	// (p.ej. reanudar la sesión de esa IA y darle el contexto que no ha visto).
+	Before func(t config.Target, req *provider.Request)
+	// OnEvent recibe la respuesta en vivo (si el proveedor lo soporta).
+	OnEvent func(t config.Target, e provider.Event)
 }
 
 // Result es la respuesta y el destino que la dio.
@@ -41,8 +46,18 @@ func (r *Runner) Run(ctx context.Context, d router.Decision, req provider.Reques
 			lastErr = fmt.Errorf("%s: %w", t.Provider, provider.ErrNotInstalled)
 			continue
 		}
-		req.Model = t.Model
-		resp, err := p.Run(ctx, req)
+		attempt := req // copia: lo que se ajuste para un destino no afecta al siguiente
+		attempt.Model = t.Model
+		if r.Before != nil {
+			r.Before(t, &attempt)
+		}
+		var resp *provider.Response
+		var err error
+		if sp, ok := p.(provider.Streamer); ok && r.OnEvent != nil {
+			resp, err = sp.RunStream(ctx, attempt, func(e provider.Event) { r.OnEvent(t, e) })
+		} else {
+			resp, err = p.Run(ctx, attempt)
+		}
 		r.record(t, d, resp, err)
 		if err == nil {
 			return &Result{Response: resp, Target: t, Attempts: i + 1}, nil

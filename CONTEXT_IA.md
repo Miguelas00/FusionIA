@@ -62,6 +62,9 @@ compartir cuentas ni ofrecerlo como servicio en la nube con suscripciones ajenas
 | Proveedores iniciales | `claude` (Claude Code) y `agy` (Antigravity) | Son las suscripciones que tenemos. Gemini CLI no se usa por ahora. |
 | Unidad de routing | **(proveedor, modelo)** | `agy` también da Claude Sonnet/Opus con la cuota de Google → si se agota Claude Code, se puede seguir con Claude vía agy. |
 | Estrategia de reparto | **Universidad (prácticas, memorias, TFG) y planificar → Opus**; **programar y redactar → Sonnet**; **todo lo demás → Gemini Flash**; plan B de Claude = Gemini | Flash tiene cuota de sobra y menos coste fijo por llamada; Claude Pro es justo y su cuota es de toda la cuenta. Claude/GPT-OSS de agy no tienen cuota en nuestro plan → desactivados por defecto. |
+| Memoria de conversación | Cada IA **reanuda su propia sesión** (`--resume` / `--conversation`); a la que entra a mitad se le pasa **solo lo que se perdió** (máx. ~16k caracteres, mensajes recortados a 2.500) | No reenviar nunca la conversación entera: ahorra tokens. Verificado con Claude y agy. |
+| Seguimientos | Un mensaje sin tipo claro ("hazlo más corto") **sigue con la misma IA** | Evita cambios de IA innecesarios (cada cambio cuesta pasar contexto). |
+| Universidad | Hace falta una palabra **fuerte** (práctica, memoria, TFG, TFM, enunciado, rúbrica, entregable); "asignatura", "profesor"… solo suman | Una mención suelta ("mi asignatura favorita") no debe gastar Opus. |
 | Router v1 | **Reglas por palabras clave + tamaño de entrada**, sin llamar a ninguna IA para decidir | Decidir no gasta cuota y es predecible. Las reglas viven en YAML y el usuario las cambia. |
 | Estado de cuotas y uso | **Global** en `~/.local/state/batuta/` (`quota.json`, `usage.jsonl`), no por proyecto | Las cuotas son de la cuenta, no del proyecto. `BATUTA_STATE_DIR` lo cambia (tests/demos). |
 | Cuota de Claude | Por **cuenta** (si se agota, todos sus modelos); en agy, por **modelo** | Así funciona cada suscripción. Configurable en `internal/usage` (`accountWide`). |
@@ -102,7 +105,10 @@ Usuario (TUI / CLI)
 ## 4. Estructura del repo
 
 ```
-cmd/batuta/main.go              CLI: prompt, route, providers, quota, config
+cmd/batuta/main.go              CLI: TUI (sin argumentos, -c para continuar), prompt, route, providers, quota, config
+internal/conversation/          conversaciones: turnos, sesiones por IA, contexto perdido, guardado en disco
+internal/app/                   une proveedores + config + router + cuotas (lo usan CLI y TUI)
+internal/tui/                   interfaz interactiva (Bubble Tea)
 internal/provider/provider.go   interfaz Provider + tipos + errores (ErrQuota, ErrAuth, ErrNotInstalled)
 internal/provider/exec.go       ejecución segura de CLIs (sin shell, límites, detección de "inicia sesión")
 internal/provider/claude/       adaptador Claude Code
@@ -117,7 +123,7 @@ CONTEXT_IA.md                   ESTE archivo
 CLAUDE.md / AGENTS.md           apuntan aquí para que Claude Code y agy lo lean solos
 ```
 
-Previsto: `internal/tui/` (fase 2), `internal/orchestrator/` y `internal/workspace/` (fase 3), `internal/cache/` (fase 4).
+Previsto: `internal/orchestrator/` y `internal/workspace/` (fase 3), `internal/cache/` (fase 4).
 
 ---
 
@@ -144,7 +150,7 @@ Previsto: `internal/tui/` (fase 2), `internal/orchestrator/` y `internal/workspa
 ### Fase 0 — Base ✅
 - [x] Repo, Go con mise, estructura, CONTEXT_IA.md
 
-### Fase 1 — Núcleo: config, router y control manual ✅ (pendiente de visto bueno, PR `fase-1-router`)
+### Fase 1 — Núcleo: config, router y control manual ✅ (aprobada y mergeada, PR #1)
 - [x] Interfaz `Provider` + adaptadores `claude` y `agy`
 - [x] Config (`~/.config/batuta/config.yaml` + `.batuta/config.yaml`), `batuta config [init]`
 - [x] Router v1 por reglas (tipo de tarea + tamaño de entrada) con explicación
@@ -157,10 +163,19 @@ Previsto: `internal/tui/` (fase 2), `internal/orchestrator/` y `internal/workspa
 - [x] `batuta quota mark <destino> [5h]` para avisar a mano de que una IA está sin cuota
 - [ ] GIF de la demo (falta instalar `vhs` + `ttyd`; el script `demos/fase-1.sh` ya funciona)
 
-### Fase 2 — TUI estilo Claude Code
-- [ ] Bubble Tea: input, historial, render markdown (Glamour), spinner por IA
-- [ ] Panel de "quién está haciendo qué" + tokens consumidos
-- [ ] Comandos `/model`, `/provider`, `/plan`, `/usage`
+### Fase 2 — TUI estilo Claude Code (rama `fase-2-tui`, PR #2) — núcleo hecho, esperando visto bueno
+- [x] `batuta` abre la TUI (Bubble Tea + Lip Gloss + Glamour); `batuta -c` continúa la última conversación
+- [x] Estilo Claude Code/agy: conversación en el historial de la terminal + zona fija abajo
+- [x] Tarjeta de bienvenida con logo arriba a la derecha, IAs disponibles, modo, carpeta y conversación
+- [x] Caja de texto abajo del todo, crece con el texto; barra de estado (AUTO/MANUAL, tokens, última IA)
+- [x] Menú al escribir `/` (comandos), `/usar ` (IAs con flechas) , `/reanudar ` (conversaciones) y `@` (IA para un mensaje)
+- [x] **Memoria de conversación**: cada IA reanuda su sesión; si entra otra IA recibe solo lo que se perdió (recortado);
+      los seguimientos sin tipo claro siguen con la misma IA; guardadas en disco (0600), `/nueva`, `/reanudar`
+- [x] Comandos: /ayuda /usar /auto /nueva /reanudar /adjuntar /quitar /modelos /ruta /uso /cuota /limpiar /salir
+- [x] Respuestas en vivo (`stream-json`): vista previa con las últimas líneas + qué está haciendo la IA (leyendo, editando…)
+- [x] Pantalla limpia al entrar
+- [x] Adjuntar archivos desde la TUI: `/adjuntar` con explorador de carpetas en el menú, `/quitar`; la IA los lee del disco
+- [x] GIF de la demo: `demos/fase-2.gif` (grabar: `mise exec vhs@0.12.1 ttyd@1.7.7 -- vhs demos/fase-2.tape`, usa solo Gemini)
 
 ### Fase 3 — Orquestación
 - [ ] Planificador: dividir petición en pasos (con `--json-schema` para que el plan salga estructurado)
@@ -182,10 +197,10 @@ Previsto: `internal/tui/` (fase 2), `internal/orchestrator/` y `internal/workspa
 
 ## 7. Estado actual y siguiente paso
 
-**Estado**: Fase 1 terminada en la rama `fase-1-router`, con PR abierto **esperando el visto bueno**.
-No empezar la fase 2 (TUI) hasta que se apruebe y se haga merge.
+**Estado**: **Fase 2 completa** (rama `fase-2-tui`, PR #2): interfaz estilo Claude Code/agy, menús `/` y `@`,
+memoria de conversación, respuestas en vivo, adjuntos y GIF. **Esperando visto bueno** para hacer merge.
 
-**Siguiente paso**: tras el visto bueno, fase 2 (TUI con Bubble Tea) según PLAN.md.
+**Siguiente paso**: tras el merge, presentar el plan detallado de la fase 3 (orquestación) y esperar aprobación.
 
 **Pendientes conocidos**
 - La sesión de `agy` puede caducar: Batuta lo detecta (`ErrAuth`) y pasa a otra IA; hay que volver a abrir `agy` para iniciar sesión.
@@ -205,6 +220,7 @@ No empezar la fase 2 (TUI) hasta que se apruebe y se haga merge.
 mise install                    # instala Go fijado en mise.toml
 go test ./...                   # tests
 go build -o bin/batuta ./cmd/batuta
+./bin/batuta                    # interfaz interactiva
 ./bin/batuta providers          # comprueba CLIs y modelos
 ./bin/batuta route "Planifica X" # qué IA elegiría (no gasta cuota)
 ./bin/batuta "Resume esto" -f doc.md
@@ -213,6 +229,10 @@ go build -o bin/batuta ./cmd/batuta
 ```
 
 Requisitos: tener `claude` y/o `agy` instalados **y con sesión iniciada**.
+
+**Probar sin gastar Claude** (su cuota es la más justa): usa `batuta route` (no gasta nada) o fuerza Gemini
+con `@agy:gemini-3.8-flash-low` en las pruebas reales. Ojo con las frases de prueba: palabras como
+"práctica" o "memoria" mandan la tarea a Opus.
 
 **Convenciones**
 - Código y comentarios en español; identificadores en inglés.
@@ -225,6 +245,16 @@ Requisitos: tener `claude` y/o `agy` instalados **y con sesión iniciada**.
 
 ## 9. Bitácora
 
+- **2026-11-19** — Fase 2 completada: pantalla limpia al entrar, respuestas en vivo (stream-json de claude y agy),
+  `/adjuntar` con explorador de carpetas y `/quitar`, GIF de la demo con vhs (solo Gemini).
+- **2026-11-19** — Checkpoint aprobado con cambios: caja abajo del todo, menús `/` y `@`, tarjeta con logo.
+  Hecha la memoria de conversación (sesiones por IA + contexto perdido + seguimientos + guardado, `/nueva`,
+  `/reanudar`, `batuta -c`). Verificado: Opus recuerda vía `--resume`; Gemini sin sesión recibe el contexto y
+  acierta. ⚠ Una prueba con la palabra "asignatura" fue a Opus (~92k tokens, mayoría caché): corregido el
+  clasificador (hace falta palabra fuerte) y añadida la regla de probar con Gemini.
+- **2026-11-19** — **Fase 1 aprobada y mergeada (PR #1).** Empezada la fase 2: TUI básica estilo Claude Code
+  (historial en la terminal + zona fija abajo), comandos en español, modo manual/auto, cancelar con Esc.
+  Probada en tmux con una llamada real a Gemini Flash. Checkpoint visual en PR borrador.
 - **2026-11-19** — Nuevos tipos de tarea: **universidad** (memoria, práctica, TFG… → claude:opus, gana a los demás
   tipos y a "entrada-enorme") y **redactar** (email, informe, documento… → claude:sonnet). Palabras de universidad
   con coincidencia exacta para evitar falsos positivos ("prácticamente", "fuga de memoria").

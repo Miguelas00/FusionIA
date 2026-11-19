@@ -1,5 +1,8 @@
 // batuta: orquestador de IAs por suscripción (Claude Code, Antigravity...).
+// ⛔ Regla nº 1: nunca APIs de pago, solo las suscripciones que tenemos.
 //
+//	batuta                               interfaz interactiva (TUI)
+//	batuta -c                            TUI continuando la última conversación
 //	batuta "prompt"                      el router elige la IA y lo ejecuta
 //	batuta "@agy:gemini-3.8-flash-low …" forzar proveedor[:modelo]
 //	batuta -f informe.pdf "resume esto"  adjuntar archivos (la IA los lee)
@@ -7,48 +10,26 @@
 //	batuta providers                     CLIs instaladas y sus modelos
 //	batuta quota [mark|reset …]          ver / marcar / borrar destinos sin cuota
 //	batuta config [init]                 ver config efectiva / crear la global
-//
-// La TUI interactiva llega en la fase 2.
 package main
 
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
+	"github.com/Miguelas00/FusionIA/internal/app"
 	"github.com/Miguelas00/FusionIA/internal/config"
-	"github.com/Miguelas00/FusionIA/internal/provider"
-	"github.com/Miguelas00/FusionIA/internal/provider/agy"
-	"github.com/Miguelas00/FusionIA/internal/provider/claude"
 	"github.com/Miguelas00/FusionIA/internal/router"
-	"github.com/Miguelas00/FusionIA/internal/runner"
+	"github.com/Miguelas00/FusionIA/internal/tui"
 	"github.com/Miguelas00/FusionIA/internal/usage"
 )
-
-// providerOrder: orden estable para listar proveedores.
-var providerOrder = []string{"claude", "agy"}
-
-func registry() map[string]provider.Provider {
-	m := map[string]provider.Provider{"claude": claude.New(), "agy": agy.New()}
-	// Para demos/pruebas: BATUTA_SIMULATE_QUOTA="claude,agy:gemini-3.8-flash-low"
-	// hace que esos destinos respondan "sin cuota" sin llamar a la IA.
-	if sim := os.Getenv("BATUTA_SIMULATE_QUOTA"); sim != "" {
-		keys := strings.Split(sim, ",")
-		for name, p := range m {
-			m[name] = &simulatedQuota{Provider: p, keys: keys}
-		}
-	}
-	return m
-}
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -56,6 +37,14 @@ func main() {
 
 	var code int
 	switch sub := firstArg(); sub {
+	case "":
+		stop() // la TUI gestiona Ctrl+C por su cuenta
+		code = cmdTUI(tui.Options{})
+	case "-c", "--continuar", "--continue":
+		stop()
+		code = cmdTUI(tui.Options{Continue: true})
+	case "version", "--version", "-v":
+		fmt.Println("batuta", app.Version)
 	case "providers":
 		code = cmdProviders(ctx)
 	case "quota":
@@ -80,9 +69,11 @@ func firstArg() string {
 }
 
 func usageText(w io.Writer) {
-	fmt.Fprint(w, `batuta — dirige varias IAs usando tus suscripciones
+	fmt.Fprint(w, `batuta — dirige varias IAs usando tus suscripciones (nunca APIs de pago)
 
 Uso:
+  batuta                             interfaz interactiva
+  batuta -c                          interfaz, continuando la última conversación de esta carpeta
   batuta [opciones] "prompt"         el router elige la IA y lo ejecuta
   batuta "@claude:opus prompt"       forzar proveedor[:modelo]
   batuta route [opciones] "prompt"   ver qué IA elegiría (no gasta cuota)
@@ -105,7 +96,25 @@ Opciones:
 `)
 }
 
-// --- comando principal ---
+func cmdTUI(opts tui.Options) int {
+	st, err := os.Stdin.Stat()
+	if err != nil || st.Mode()&os.ModeCharDevice == 0 {
+		fmt.Fprintln(os.Stderr, "La interfaz necesita una terminal. Para usar Batuta en scripts: batuta \"prompt\"")
+		return 2
+	}
+	a, err := app.New(context.Background())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 1
+	}
+	if err := tui.Run(a, opts); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 1
+	}
+	return 0
+}
+
+// --- comando principal (no interactivo) ---
 
 type multiFlag []string
 
@@ -145,57 +154,31 @@ func cmdRun(ctx context.Context, args []string, dryRun bool) int {
 
 	prompt := strings.TrimSpace(strings.Join(append([]string{*promptFlag}, positional...), " "))
 	if prompt == "" {
-		fmt.Fprintln(os.Stderr, "Falta el prompt. (La TUI interactiva llegará en la fase 2.)")
+		fmt.Fprintln(os.Stderr, "Falta el prompt. (Sin argumentos, batuta abre la interfaz interactiva.)")
 		usageText(os.Stderr)
 		return 2
 	}
-
-	// Destino forzado: @proveedor[:modelo] en el prompt o flags.
-	forced, prompt := router.ParseOverride(prompt)
+	var forced *config.Target
 	if *prov != "" {
 		forced = &config.Target{Provider: *prov, Model: *model}
 	} else if *model != "" {
 		fmt.Fprintln(os.Stderr, "error: -model necesita -provider (o usa @proveedor:modelo)")
 		return 2
 	}
-	if prompt == "" {
-		fmt.Fprintln(os.Stderr, "error: el prompt está vacío tras el @destino")
+
+	task, err := app.Prepare(prompt, files, forced)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
 		return 2
 	}
+	task.ReadOnly = *readonly
 
-	// Archivos adjuntos: rutas absolutas, tamaño total y carpetas a permitir.
-	var fileBytes int64
-	var dirs, abs []string
-	for _, f := range files {
-		p, err := filepath.Abs(f)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "error:", err)
-			return 2
-		}
-		st, err := os.Stat(p)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "error: no se puede leer el adjunto:", err)
-			return 2
-		}
-		fileBytes += st.Size()
-		abs = append(abs, p)
-		if d := filepath.Dir(p); !slices.Contains(dirs, d) {
-			dirs = append(dirs, d)
-		}
-	}
-	fullPrompt := prompt
-	if len(abs) > 0 {
-		fullPrompt += "\n\nArchivos adjuntos (léelos tú directamente desde el disco):\n- " + strings.Join(abs, "\n- ")
-	}
-
-	providers := registry()
-	cfg, store, err := loadAll(providers)
+	a, err := app.New(ctx)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1
 	}
-	r := &router.Router{Cfg: cfg, Quota: store, Installed: installed(ctx, providers)}
-	d, err := r.Route(router.Input{Prompt: prompt, FileBytes: fileBytes, Forced: forced})
+	d, err := a.Decide(task)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1
@@ -213,28 +196,13 @@ func cmdRun(ctx context.Context, args []string, dryRun bool) int {
 		fmt.Fprintln(os.Stderr, dim(d.Explain()))
 	}
 
-	run := &runner.Runner{
-		Providers: providers,
-		Store:     store,
-		Cooldown:  cfg.QuotaCooldown,
+	res, err := a.Run(ctx, task, d, app.RunOptions{
+		Timeout: *timeout,
 		OnFallback: func(from config.Target, err error) {
 			if !*asJSON {
-				why := "sin cuota"
-				switch {
-				case errors.Is(err, provider.ErrAuth):
-					why = "sin sesión iniciada (abre `" + from.Provider + "` e inicia sesión)"
-				case errors.Is(err, provider.ErrNotInstalled):
-					why = "no instalado"
-				case errors.Is(err, provider.ErrPaidAPI):
-					why = "BLOQUEADO: no está usando tu suscripción (nunca se usan APIs de pago)"
-				}
-				fmt.Fprintln(os.Stderr, yellow(fmt.Sprintf("⚠ %s %s → pruebo el siguiente", from, why)))
+				fmt.Fprintln(os.Stderr, yellow(fmt.Sprintf("⚠ %s %s → pruebo el siguiente", from, app.FallbackReason(from, err))))
 			}
 		},
-	}
-	wd, _ := os.Getwd()
-	res, err := run.Run(ctx, d, provider.Request{
-		Prompt: fullPrompt, WorkDir: wd, AddDirs: dirs, ReadOnly: *readonly, Timeout: *timeout,
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
@@ -249,30 +217,6 @@ func cmdRun(ctx context.Context, args []string, dryRun bool) int {
 		fmt.Fprintln(os.Stderr, dim(fmt.Sprintf("\n[%s · %s · %d tokens · %s]", res.Target, res.Model, res.Usage.Total(), res.Duration.Round(time.Millisecond))))
 	}
 	return 0
-}
-
-func loadAll(providers map[string]provider.Provider) (*config.Config, *usage.Store, error) {
-	wd, _ := os.Getwd()
-	cfg, err := config.Load(wd)
-	if err != nil {
-		return nil, nil, err
-	}
-	if err := cfg.Validate(providerOrder); err != nil {
-		return nil, nil, err
-	}
-	store, err := usage.Open(usage.DefaultDir())
-	if err != nil {
-		return nil, nil, err
-	}
-	return cfg, store, nil
-}
-
-func installed(ctx context.Context, providers map[string]provider.Provider) map[string]bool {
-	m := map[string]bool{}
-	for name, p := range providers {
-		m[name] = p.Available(ctx) == nil
-	}
-	return m
 }
 
 func decisionJSON(d router.Decision) map[string]any {
@@ -291,8 +235,8 @@ func decisionJSON(d router.Decision) map[string]any {
 // --- subcomandos ---
 
 func cmdProviders(ctx context.Context) int {
-	ps := registry()
-	for _, name := range providerOrder {
+	ps := app.Registry()
+	for _, name := range app.ProviderOrder {
 		p := ps[name]
 		if err := p.Available(ctx); err != nil {
 			fmt.Printf("✗ %-7s %v\n", name, err)
@@ -318,7 +262,7 @@ func cmdQuota(args []string) int {
 		return 1
 	}
 	if len(args) > 0 && args[0] == "mark" {
-		// batuta quota mark agy:claude-sonnet-4-6 [5h]  → avisar a mano de que no hay cuota
+		// batuta quota mark agy:gemini-3.8-flash-high [5h] → avisar a mano de que no hay cuota
 		if len(args) < 2 {
 			fmt.Fprintln(os.Stderr, "uso: batuta quota mark <proveedor[:modelo]> [duración, p.ej. 5h]")
 			return 2
@@ -394,7 +338,7 @@ func cmdConfig(args []string) int {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1
 	}
-	if err := cfg.Validate(providerOrder); err != nil {
+	if err := cfg.Validate(app.ProviderOrder); err != nil {
 		fmt.Fprintln(os.Stderr, "aviso:", err)
 	}
 	fmt.Println("Archivos cargados (el último manda):")
@@ -456,21 +400,4 @@ func yellow(s string) string {
 		return s
 	}
 	return "\033[33m" + s + "\033[0m"
-}
-
-// simulatedQuota envuelve un proveedor y devuelve ErrQuota para los destinos
-// indicados en BATUTA_SIMULATE_QUOTA (solo para demos y pruebas).
-type simulatedQuota struct {
-	provider.Provider
-	keys []string
-}
-
-func (s *simulatedQuota) Run(ctx context.Context, req provider.Request) (*provider.Response, error) {
-	key := usage.QuotaKey(config.Target{Provider: s.Name(), Model: req.Model})
-	for _, k := range s.keys {
-		if strings.TrimSpace(k) == key {
-			return nil, fmt.Errorf("%s: %w (simulado)", key, provider.ErrQuota)
-		}
-	}
-	return s.Provider.Run(ctx, req)
 }

@@ -84,3 +84,61 @@ func TestClaudeAuthStatus(t *testing.T) {
 		t.Errorf("sin sesión debería ser ErrAuth: %v", err)
 	}
 }
+
+func TestClaudeStream(t *testing.T) {
+	lines := []string{
+		`{"type":"system","subtype":"init"}`,
+		`{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"text","text":""}}}`,
+		`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"1, 2"}}}`,
+		`{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"tool_use","name":"Read"}}}`,
+		`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":", 3"}}}`,
+		`{"type":"result","subtype":"success","is_error":false,"result":"1, 2, 3","session_id":"s1","usage":{"input_tokens":5}}`,
+	}
+	var text, acts string
+	var final *provider.Response
+	for _, l := range lines {
+		ev, resp, err := claude.ParseStreamLine([]byte(l))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ev != nil {
+			text += ev.Text
+			acts += ev.Activity
+		}
+		if resp != nil {
+			final = resp
+		}
+	}
+	if text != "1, 2, 3" || acts != "leyendo archivos" || final == nil || final.SessionID != "s1" {
+		t.Fatalf("stream mal interpretado: %q %q %+v", text, acts, final)
+	}
+}
+
+func TestAgyStream(t *testing.T) {
+	lines := []string{
+		`{"event":"init","conversation_id":"c1"}`,
+		`{"event":"step_update","step_update":{"step_index":0,"state":"DONE","step_type":"user_input"}}`,
+		`{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","step_type":"view_file"}}`,
+		`{"event":"step_update","step_update":{"step_index":2,"state":"ACTIVE","step_type":"agent_response","text_delta":"1, 2"}}`,
+		`{"event":"step_update","step_update":{"step_index":2,"state":"DONE","step_type":"agent_response","text_delta":", 3\n"}}`,
+		`{"event":"result","result":{"conversation_id":"c1","status":"SUCCESS","response":"1, 2, 3\n","usage":{"input_tokens":10,"output_tokens":3}}}`,
+	}
+	var text, acts string
+	var final *provider.Response
+	for _, l := range lines {
+		ev, resp, err := agy.ParseStreamLine([]byte(l))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ev != nil {
+			text += ev.Text
+			acts += ev.Activity
+		}
+		if resp != nil {
+			final = resp
+		}
+	}
+	if text != "1, 2, 3\n" || acts != "leyendo archivos" || final == nil || final.Text != "1, 2, 3" || final.SessionID != "c1" {
+		t.Fatalf("stream mal interpretado: %q %q %+v", text, acts, final)
+	}
+}

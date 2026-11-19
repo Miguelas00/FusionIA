@@ -29,6 +29,8 @@ func TestClassify(t *testing.T) {
 		{"Hazme un email para el cliente", KindWrite},
 		{"Redacta un informe sobre las ventas del trimestre", KindWrite},
 		{"Arregla la fuga de memoria del servidor", KindCode},
+		{"Recuerda este dato: mi asignatura favorita es Redes. Responde solo OK", KindSimple},
+		{"Redacta la memoria de la práctica para el profesor de la asignatura", KindAcademic},
 		{"Migra la base de datos a Postgres", KindCode},
 		{"Prácticamente todo falla en el login, arregla el bug", KindCode},
 		{"Cuéntame la historia de Roma desde su fundación hasta la caída del imperio de occidente con detalle", KindGeneral},
@@ -161,5 +163,22 @@ func TestDefaultsNeverUseAgyWithoutQuota(t *testing.T) {
 				t.Errorf("%q usaría %s (sin cuota en nuestro plan)", p, tg)
 			}
 		}
+	}
+}
+
+func TestRoutePreferFollowUp(t *testing.T) {
+	r := newRouter(t, nil, nil, "")
+	opus := &config.Target{Provider: "claude", Model: "opus"}
+	d, _ := r.Route(Input{Prompt: "hazlo más corto", Prefer: opus})
+	if d.Chain[0] != *opus || d.Rule != "seguir conversación" {
+		t.Fatalf("un seguimiento debería seguir con la misma IA:\n%s", d.Explain())
+	}
+	d, _ = r.Route(Input{Prompt: "Resume este informe", Prefer: opus})
+	if d.Chain[0] == *opus {
+		t.Fatal("si el mensaje tiene un tipo claro, manda la regla, no la conversación")
+	}
+	d, _ = r.Route(Input{Prompt: "hazlo más corto", Prefer: &config.Target{Provider: "agy", Model: "claude-opus-4-6-thinking"}})
+	if d.Chain[0].Model == "claude-opus-4-6-thinking" {
+		t.Fatal("la preferencia no puede saltarse los desactivados")
 	}
 }
