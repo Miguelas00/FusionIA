@@ -227,7 +227,22 @@ Previsto: `internal/orchestrator/` y `internal/workspace/` (fase 3), `internal/c
 **Estado**: Fase 3 mergeada (PR #3). **Fase 4 completa** (rama `fase-4-ahorro`, PR #4): modo ligero, cuota real de
 Claude, estadísticas, caché y avisos de gasto. **Esperando visto bueno** para hacer merge.
 
-**Siguiente paso**: tras el merge, presentar el plan detallado de la fase 5 (más IAs y distribución).
+**Siguiente paso** (para el próximo chat):
+1. Preguntar si se ha hecho merge del **PR #4** (fase 4). Si el usuario lo aprueba y no está hecho, hacerlo
+   (`gh pr merge 4 --merge`), borrar la rama y crear `fase-5-...` desde `main`.
+2. **Pregunta abierta al usuario**: ¿tienen suscripción de **ChatGPT (Plus/Pro)**? Solo entonces se añade Codex CLI
+   (está instalado en el equipo de Pablo vía mise). Sin suscripción NO, porque sería API de pago.
+3. Presentar el plan detallado de la **fase 5** y esperar visto bueno: adaptadores Codex CLI (si hay suscripción),
+   Gemini CLI (cuenta de Google; ahora el atajo de mise no tiene versión configurada) y Ollama (local, gratis);
+   distribución con GoReleaser + script de instalación; explorar `agy acp`. Cada adaptador nuevo debe pasar el
+   bloqueo de APIs de pago (`internal/provider/nopaid.go`) y, si su CLI lo permite, verificar que usa suscripción.
+
+**Forma de trabajar acordada con el usuario** (respetarla en los próximos chats):
+- Responder siempre en **español**.
+- Por fases: rama + PR por fase, checkpoint visual a mitad de las fases grandes, **visto bueno antes de seguir**.
+- Subir cada avance a GitHub (commits pequeños) y actualizar este archivo al acabar.
+- Probar con Gemini (`@agy:gemini-3.8-flash-low`) o `batuta route`; gastar Claude lo mínimo.
+- Los GIFs son opcionales: no perder tiempo con ellos.
 
 **Pendientes conocidos**
 - La sesión de `agy` puede caducar: Batuta lo detecta (`ErrAuth`) y pasa a otra IA; hay que volver a abrir `agy` para iniciar sesión.
@@ -274,6 +289,7 @@ con `@agy:gemini-3.8-flash-low` en las pruebas reales. Ojo con las frases de pru
 
 ## 9. Bitácora
 
+- **2026-11-19** — Fin del primer chat de trabajo (se continúa en otro). PR #4 abierto, pendiente de visto bueno.
 - **2026-11-19** — **Fase 3 mergeada (PR #3).** Fase 4 completa: modo ligero (medido: Claude 33.686 → 3.691 tokens
   por llamada), cuota real de Claude (5 h 48 %, semana 34 % al probar) con parada al 95 % y bloqueo de uso extra,
   `/uso`/`batuta uso`, caché de pasos (2ª ejecución: 0 s, 0 tokens), avisos de tareas caras. Hallazgo: `--bare`
