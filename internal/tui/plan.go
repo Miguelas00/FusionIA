@@ -285,6 +285,9 @@ func (m model) handleStepDone(msg stepDoneMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Println(m.wrap(stErr.Render("  ✗ " + n + " " + s.Title + ": " + msg.r.Err.Error())))
 	}
 	res := msg.r.Res
+	if res.Limits != nil && res.Target.Provider == "claude" {
+		m.claudeLimits = res.Limits
+	}
 	st.status, st.target, st.live = "hecho", res.Target.String(), ""
 	st.tokens, st.dur = res.Usage.Total(), res.Duration
 	m.sessionTokens += st.tokens

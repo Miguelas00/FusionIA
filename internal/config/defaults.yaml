@@ -38,6 +38,11 @@ planner: [agy:gemini-3.8-flash-low, agy:gemini-3.8-flash-medium, claude:sonnet]
 # herramientas ni MCP. En Claude, una llamada pasa de ~34k a ~4k tokens.
 modo_ligero: true
 
+# Claude informa de cuánto llevas gastado de su límite de 5 horas y del semanal.
+# Al llegar a este porcentaje en cualquiera de los dos, Batuta deja de usar Claude
+# (pasa a Gemini) hasta que se renueve. Así nunca se llega al tope.
+parar_al: 95
+
 # Tiempo que un destino se considera "sin cuota" tras un error de límite.
 quota_cooldown: 1h
 

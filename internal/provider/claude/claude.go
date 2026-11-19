@@ -79,23 +79,9 @@ func (c *Claude) Models(ctx context.Context) ([]provider.Model, error) {
 }
 
 func (c *Claude) Run(ctx context.Context, req provider.Request) (*provider.Response, error) {
-	if err := c.Available(ctx); err != nil {
-		return nil, err // nunca ejecutar si no es con la suscripción
-	}
-	ctx, cancel := withTimeout(ctx, req.Timeout)
-	defer cancel()
-	start := time.Now()
-	// El prompt va por stdin: no aparece en `ps` y no hay límite de longitud de argumento.
-	out, err := provider.Exec(ctx, req.WorkDir, req.Prompt, bin, args(req, "json")...)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := Parse(out)
-	if err != nil {
-		return nil, err
-	}
-	resp.Duration = time.Since(start)
-	return resp, nil
+	// Se usa siempre stream-json porque es lo único que trae la cuota
+	// restante (rate_limit_event). Los trozos de texto simplemente se ignoran.
+	return c.RunStream(ctx, req, func(provider.Event) {})
 }
 
 // RunStream es Run pero avisando de cada trozo de respuesta según llega.
@@ -107,8 +93,13 @@ func (c *Claude) RunStream(ctx context.Context, req provider.Request, onEvent fu
 	defer cancel()
 	start := time.Now()
 	var final *provider.Response
+	var limits *provider.Limits
 	var parseErr error
 	err := provider.ExecLines(ctx, req.WorkDir, req.Prompt, func(line []byte) {
+		if l := ParseLimits(line); l != nil {
+			limits = l
+			return
+		}
 		ev, resp, err := ParseStreamLine(line)
 		switch {
 		case err != nil:
@@ -129,7 +120,33 @@ func (c *Claude) RunStream(ctx context.Context, req provider.Request, onEvent fu
 		return nil, fmt.Errorf("claude: la respuesta terminó sin resultado")
 	}
 	final.Duration = time.Since(start)
+	final.Limits = limits
 	return final, nil
+}
+
+// ParseLimits lee un rate_limit_event de stream-json (nil si la línea es otra cosa).
+func ParseLimits(line []byte) *provider.Limits {
+	var ev struct {
+		Type string `json:"type"`
+		Info struct {
+			IsUsingOverage bool `json:"isUsingOverage"`
+			OverageEnabled bool `json:"overageEnabled"`
+			Windows        map[string]struct {
+				Utilization float64 `json:"utilization"`
+				ResetsAt    int64   `json:"resetsAt"`
+			} `json:"unifiedWindows"`
+		} `json:"rate_limit_info"`
+	}
+	if err := json.Unmarshal(line, &ev); err != nil || ev.Type != "rate_limit_event" {
+		return nil
+	}
+	l := &provider.Limits{UsingOverage: ev.Info.IsUsingOverage, OverageEnabled: ev.Info.OverageEnabled, Time: time.Now()}
+	for _, name := range []string{"five_hour", "seven_day"} {
+		if w, ok := ev.Info.Windows[name]; ok {
+			l.Windows = append(l.Windows, provider.Window{Name: name, Utilization: w.Utilization, ResetsAt: time.Unix(w.ResetsAt, 0)})
+		}
+	}
+	return l
 }
 
 func args(req provider.Request, format string) []string {

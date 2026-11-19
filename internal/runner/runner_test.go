@@ -109,3 +109,21 @@ func TestStreamingUsedWhenAvailable(t *testing.T) {
 		t.Fatalf("debería usar RunStream y pasar los trozos: %q %+v %v", got, res, err)
 	}
 }
+
+type overageAI struct{ fake }
+
+func (o *overageAI) Run(context.Context, provider.Request) (*provider.Response, error) {
+	return &provider.Response{Provider: "claude", Text: "x", Limits: &provider.Limits{UsingOverage: true}}, nil
+}
+
+func TestOverageBlocksProvider(t *testing.T) {
+	store, _ := usage.Open(t.TempDir())
+	r := &Runner{Providers: map[string]provider.Provider{"claude": &overageAI{fake{name: "claude"}}}, Store: store}
+	_, err := r.Run(context.Background(), router.Decision{Chain: []config.Target{tg("claude:opus")}}, provider.Request{})
+	if !errors.Is(err, provider.ErrPaidAPI) {
+		t.Fatalf("uso extra de pago debería bloquear: %v", err)
+	}
+	if _, ok := store.ExhaustedUntil(tg("claude:haiku")); !ok {
+		t.Fatal("claude debería quedar bloqueado")
+	}
+}

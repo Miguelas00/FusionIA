@@ -133,6 +133,8 @@ type model struct {
 
 	attachments []string // rutas absolutas para el próximo mensaje
 
+	claudeLimits *provider.Limits // última cuota conocida de Claude
+
 	// Orquestación (fase 3)
 	flows        []orchestrator.Flow
 	review       *orchestrator.Plan // plan esperando aprobación
@@ -157,8 +159,15 @@ func newModel(a *app.App, mdStyle string, b *bridge, convs *conversation.Store) 
 	sp := spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(lipgloss.NewStyle().Foreground(colAccent)))
 
 	flows, _ := orchestrator.LoadFlows(a.WorkDir)
+	var limits *provider.Limits
+	if a.Store != nil {
+		if l, ok := a.Store.Limits("claude"); ok {
+			limits = &l
+		}
+	}
 	return model{
-		app: a, bridge: b, input: ta, spin: sp, mdStyle: mdStyle, convs: convs,
+		claudeLimits: limits,
+		app:          a, bridge: b, input: ta, spin: sp, mdStyle: mdStyle, convs: convs,
 		conv: conversation.New(a.WorkDir), byTarget: map[string]int{}, width: 80, flows: flows,
 	}
 }
@@ -413,6 +422,9 @@ func (m model) handleResult(r resultMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Println(m.wrap(stErr.Render("  ✗ "+msg) + "\n"))
 	}
 	res := r.res
+	if res.Limits != nil && res.Target.Provider == "claude" {
+		m.claudeLimits = res.Limits
+	}
 	tokens := res.Usage.Total()
 	m.sessionTokens += tokens
 	m.byTarget[res.Target.String()] += tokens
@@ -522,16 +534,15 @@ func (m model) runCommand(name, arg string) (tea.Model, tea.Cmd) {
 	case "uso":
 		return out(m.usageText())
 	case "cuota":
-		st, err := m.app.Store.Exhausted()
-		if err != nil {
-			return out(stErr.Render("  ✗ " + err.Error()))
-		}
-		if len(st) == 0 {
-			return out(stOK.Render("  Todas las IAs tienen cuota disponible."))
-		}
 		var b strings.Builder
-		for _, s := range st {
-			fmt.Fprintf(&b, "  %s %s sin cuota hasta las %s\n", stErr.Render("✗"), s.Key, s.Until.Local().Format("15:04"))
+		b.WriteString(quotaText(m.claudeLimits) + "\n")
+		b.WriteString("  " + providerStyle("agy").Render("Gemini/agy") + stDim.Render(" (su CLI no informa de la cuota; mírala en la app de Antigravity)") + "\n")
+		st, err := m.app.Store.Exhausted()
+		if err == nil && len(st) > 0 {
+			b.WriteString("\n  Marcadas sin cuota:\n")
+			for _, s := range st {
+				fmt.Fprintf(&b, "    %s %s hasta las %s\n", stErr.Render("✗"), s.Key, s.Until.Local().Format("15:04"))
+			}
 		}
 		return out(strings.TrimRight(b.String(), "\n"))
 	case "modelos":
@@ -664,6 +675,9 @@ func (m model) View() string {
 		mode = stBadgeManual.Render("MANUAL")
 	}
 	leftInfo := " " + mode + stDim.Render(fmt.Sprintf("  %s · %s tokens", m.convLabel(), thousands(m.sessionTokens)))
+	if q := m.quotaBadge(); q != "" {
+		leftInfo += stDim.Render(" · ") + q
+	}
 	right := ""
 	switch {
 	case m.forced != nil:
@@ -702,6 +716,70 @@ func previewBox(live string, w int) string {
 		lines = append([]string{stDim.Render("…")}, lines[len(lines)-maxLines:]...)
 	}
 	return stLive.Render(strings.Join(lines, "\n"))
+}
+
+// quotaBadge: "Claude 5 h 14 % · semana 29 %" con colores según lo gastado.
+func (m model) quotaBadge() string {
+	l := m.claudeLimits
+	if l == nil || len(l.Windows) == 0 {
+		return ""
+	}
+	parts := []string{providerStyle("claude").Render("Claude")}
+	for _, w := range l.Windows {
+		if time.Now().After(w.ResetsAt) {
+			continue // ya se renovó: el dato es viejo
+		}
+		pct := int(w.Utilization*100 + 0.5)
+		st := stOK
+		switch {
+		case pct >= 90:
+			st = stErr
+		case pct >= 70:
+			st = stWarn
+		}
+		parts = append(parts, stDim.Render(usage.WindowLabel(w.Name)+" ")+st.Render(fmt.Sprintf("%d %%", pct)))
+	}
+	if len(parts) == 1 {
+		return ""
+	}
+	return strings.Join(parts, stDim.Render(" "))
+}
+
+// quotaText: detalle de la cuota para /cuota y la bienvenida.
+func quotaText(l *provider.Limits) string {
+	if l == nil || len(l.Windows) == 0 {
+		return stDim.Render("  Claude: aún no se sabe (se conoce tras la primera llamada a Claude)")
+	}
+	var b strings.Builder
+	b.WriteString("  " + providerStyle("claude").Render("Claude") + stDim.Render(" (tu suscripción)") + "\n")
+	for _, w := range l.Windows {
+		pct := int(w.Utilization*100 + 0.5)
+		reset := usage.ResetLabel(w.ResetsAt, time.Now())
+		if time.Now().After(w.ResetsAt) {
+			fmt.Fprintf(&b, "    %s %s\n", pad(usage.WindowLabel(w.Name), 7), stDim.Render("renovado (dato antiguo)"))
+			continue
+		}
+		fmt.Fprintf(&b, "    %s %s %s\n", pad(usage.WindowLabel(w.Name), 7), bar(w.Utilization, 20), stDim.Render(fmt.Sprintf("%d %% · se renueva %s", pct, reset)))
+	}
+	if l.OverageEnabled {
+		b.WriteString(stWarn.Render("    ⚠ tu cuenta permite «uso extra» de pago: Batuta para al llegar al límite, pero conviene desactivarlo") + "\n")
+	}
+	b.WriteString(stDim.Render("    (Batuta deja de usar Claude al llegar al límite configurado en parar_al)"))
+	return b.String()
+}
+
+// bar: ▰▰▰▱▱▱ según la utilización.
+func bar(u float64, n int) string {
+	full := int(u*float64(n) + 0.5)
+	full = min(max(full, 0), n)
+	st := stOK
+	switch {
+	case u >= 0.9:
+		st = stErr
+	case u >= 0.7:
+		st = stWarn
+	}
+	return st.Render(strings.Repeat("▰", full)) + stDim.Render(strings.Repeat("▱", n-full))
 }
 
 func (m model) convLabel() string {

@@ -325,13 +325,26 @@ func cmdQuota(args []string) int {
 		fmt.Println("Cuota reiniciada.")
 		return 0
 	}
+	if l, ok := store.Limits("claude"); ok && len(l.Windows) > 0 {
+		fmt.Println("Claude (tu suscripción):")
+		for _, w := range l.Windows {
+			if time.Now().After(w.ResetsAt) {
+				fmt.Printf("  %-7s renovado (dato antiguo)\n", usage.WindowLabel(w.Name))
+				continue
+			}
+			fmt.Printf("  %-7s %3.0f %% · se renueva %s\n", usage.WindowLabel(w.Name), w.Utilization*100, usage.ResetLabel(w.ResetsAt, time.Now()))
+		}
+		fmt.Println(dim(fmt.Sprintf("  (dato de %s; Batuta deja de usar Claude al llegar a parar_al)\n", l.Time.Local().Format("15:04"))))
+	} else {
+		fmt.Println(dim("Claude: cuota aún desconocida (se conoce tras la primera llamada).\n"))
+	}
 	st, err := store.Exhausted()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1
 	}
 	if len(st) == 0 {
-		fmt.Println("Todos los destinos tienen cuota disponible.")
+		fmt.Println("Ninguna IA marcada sin cuota.")
 		return 0
 	}
 	for _, s := range st {

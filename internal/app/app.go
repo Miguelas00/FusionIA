@@ -63,6 +63,9 @@ func New(ctx context.Context) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	if cfg.StopAt > 0 {
+		store.StopAt = cfg.StopAt / 100
+	}
 	ps := Registry()
 	installed := map[string]bool{}
 	for name, p := range ps {

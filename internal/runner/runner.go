@@ -59,6 +59,16 @@ func (r *Runner) Run(ctx context.Context, d router.Decision, req provider.Reques
 			resp, err = p.Run(ctx, attempt)
 		}
 		r.record(t, d, attempt, resp, err)
+		if err == nil && resp.Limits != nil && r.Store != nil {
+			_ = r.Store.SaveLimits(t.Provider, *resp.Limits)
+			if resp.Limits.UsingOverage {
+				// ⛔ Regla nº 1: la suscripción ha empezado a cobrar uso extra.
+				// Se bloquea este proveedor una semana (batuta quota reset para quitarlo).
+				_ = r.Store.MarkExhausted(t, 7*24*time.Hour)
+				return nil, fmt.Errorf("%s: %w: la cuenta está usando «uso extra» de pago; Batuta deja de usar %s (desactívalo en la web de la suscripción)",
+					t, provider.ErrPaidAPI, t.Provider)
+			}
+		}
 		if err == nil {
 			return &Result{Response: resp, Target: t, Attempts: i + 1}, nil
 		}

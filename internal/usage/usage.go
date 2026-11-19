@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Miguelas00/FusionIA/internal/config"
+	"github.com/Miguelas00/FusionIA/internal/provider"
 )
 
 // accountWide: proveedores cuya cuota es de toda la cuenta (si se agota,
@@ -44,11 +45,14 @@ type Entry struct {
 	Light      bool      `json:"light,omitempty"` // modo ligero (sin herramientas)
 }
 
-// Store gestiona usage.jsonl y quota.json.
+// Store gestiona usage.jsonl, quota.json y limits.json.
 type Store struct {
 	dir string
 	now func() time.Time
 	mu  sync.Mutex
+	// StopAt: a partir de esta utilización (0..1) de cualquier ventana, el
+	// proveedor se considera sin cuota hasta que se renueve. 0 = 0.95.
+	StopAt float64
 }
 
 // DefaultDir devuelve el directorio de estado.
@@ -136,19 +140,82 @@ func (s *Store) MarkExhausted(t config.Target, cooldown time.Duration) error {
 	return s.saveQuota(m)
 }
 
-// ExhaustedUntil indica si el destino está sin cuota y hasta cuándo.
+// ExhaustedUntil indica si el destino está sin cuota y hasta cuándo: por un
+// error de cuota reciente, o porque la CLI informó de que se está acabando.
 func (s *Store) ExhaustedUntil(t config.Target) (time.Time, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	m, err := s.loadQuota()
+	if m, err := s.loadQuota(); err == nil {
+		if until, ok := m[QuotaKey(t)]; ok && s.now().Before(until) {
+			return until, true
+		}
+	}
+	if all, err := s.loadLimits(); err == nil {
+		if l, ok := all[t.Provider]; ok {
+			stop := s.StopAt
+			if stop <= 0 {
+				stop = 0.95
+			}
+			var until time.Time
+			for _, w := range l.Windows {
+				if w.Utilization >= stop && s.now().Before(w.ResetsAt) && w.ResetsAt.After(until) {
+					until = w.ResetsAt
+				}
+			}
+			if !until.IsZero() {
+				return until, true
+			}
+		}
+	}
+	return time.Time{}, false
+}
+
+// --- límites informados por las CLIs (cuánta cuota queda) ---
+
+func (s *Store) limitsPath() string { return filepath.Join(s.dir, "limits.json") }
+
+func (s *Store) loadLimits() (map[string]provider.Limits, error) {
+	m := map[string]provider.Limits{}
+	b, err := os.ReadFile(s.limitsPath())
+	if errors.Is(err, fs.ErrNotExist) {
+		return m, nil
+	}
 	if err != nil {
-		return time.Time{}, false
+		return nil, err
 	}
-	until, ok := m[QuotaKey(t)]
-	if !ok || !s.now().Before(until) {
-		return time.Time{}, false
+	if json.Unmarshal(b, &m) != nil {
+		return map[string]provider.Limits{}, nil
 	}
-	return until, true
+	return m, nil
+}
+
+// SaveLimits guarda la última cuota informada por un proveedor.
+func (s *Store) SaveLimits(prov string, l provider.Limits) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, err := s.loadLimits()
+	if err != nil {
+		return err
+	}
+	m[prov] = l
+	b, _ := json.MarshalIndent(m, "", "  ")
+	tmp := s.limitsPath() + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.limitsPath())
+}
+
+// Limits devuelve la última cuota conocida de un proveedor.
+func (s *Store) Limits(prov string) (provider.Limits, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, err := s.loadLimits()
+	if err != nil {
+		return provider.Limits{}, false
+	}
+	l, ok := m[prov]
+	return l, ok
 }
 
 // QuotaStatus devuelve los destinos actualmente sin cuota (ordenados).
@@ -187,4 +254,25 @@ func (s *Store) ResetQuota(key string) error {
 	}
 	delete(m, key)
 	return s.saveQuota(m)
+}
+
+// WindowLabel: "5 h", "semana".
+func WindowLabel(name string) string {
+	switch name {
+	case "five_hour":
+		return "5 h"
+	case "seven_day":
+		return "semana"
+	}
+	return name
+}
+
+// ResetLabel: "a las 18:00", "el jue a las 21:00".
+func ResetLabel(t, now time.Time) string {
+	t = t.Local()
+	if t.YearDay() == now.Local().YearDay() && t.Year() == now.Year() {
+		return "a las " + t.Format("15:04")
+	}
+	dias := []string{"dom", "lun", "mar", "mié", "jue", "vie", "sáb"}
+	return "el " + dias[t.Weekday()] + " a las " + t.Format("15:04")
 }

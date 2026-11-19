@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Miguelas00/FusionIA/internal/config"
+	"github.com/Miguelas00/FusionIA/internal/provider"
 )
 
 func TestQuotaKey(t *testing.T) {
@@ -59,5 +60,32 @@ func TestResetAndRecord(t *testing.T) {
 	b, _ := os.ReadFile(filepath.Join(dir, "usage.jsonl"))
 	if strings.Count(string(b), "\n") != 2 {
 		t.Fatalf("esperaba 2 líneas:\n%s", b)
+	}
+}
+
+func TestLimitsStopBeforeRunningOut(t *testing.T) {
+	s, _ := Open(t.TempDir())
+	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	opus := config.Target{Provider: "claude", Model: "opus"}
+	reset := now.Add(3 * time.Hour)
+	s.SaveLimits("claude", provider.Limits{Windows: []provider.Window{
+		{Name: "five_hour", Utilization: 0.50, ResetsAt: reset},
+		{Name: "seven_day", Utilization: 0.30, ResetsAt: now.Add(72 * time.Hour)},
+	}})
+	if _, ok := s.ExhaustedUntil(opus); ok {
+		t.Fatal("al 50 % todavía se puede usar")
+	}
+	s.SaveLimits("claude", provider.Limits{Windows: []provider.Window{{Name: "five_hour", Utilization: 0.97, ResetsAt: reset}}})
+	until, ok := s.ExhaustedUntil(opus)
+	if !ok || !until.Equal(reset) {
+		t.Fatalf("al 97 %% debería parar hasta el reinicio: %v %v", until, ok)
+	}
+	now = reset.Add(time.Minute)
+	if _, ok := s.ExhaustedUntil(opus); ok {
+		t.Fatal("tras el reinicio vuelve a estar disponible")
+	}
+	if l, ok := s.Limits("claude"); !ok || l.Windows[0].Utilization != 0.97 {
+		t.Fatal("no se guardaron los límites")
 	}
 }

@@ -83,6 +83,9 @@ type Config struct {
 	Planner []Target `yaml:"planner"`
 	// LightMode: modo ligero (sin herramientas) en tareas de solo texto.
 	LightMode *bool `yaml:"modo_ligero"`
+	// StopAt: porcentaje de uso (de cualquier límite de la suscripción) a partir
+	// del cual Batuta deja de usar esa IA hasta que se renueve. Por defecto 95.
+	StopAt float64 `yaml:"parar_al"`
 
 	// Sources son los archivos que se han cargado (para mostrarlos).
 	Sources []string `yaml:"-"`
@@ -147,6 +150,9 @@ func Merge(base, over *Config) *Config {
 	out.Rules = append(append([]Rule{}, over.Rules...), base.Rules...)
 	if len(over.Default) > 0 {
 		out.Default = over.Default
+	}
+	if over.StopAt > 0 {
+		out.StopAt = over.StopAt
 	}
 	if over.LightMode != nil {
 		out.LightMode = over.LightMode
