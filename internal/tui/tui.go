@@ -23,6 +23,7 @@ import (
 	"github.com/Miguelas00/FusionIA/internal/app"
 	"github.com/Miguelas00/FusionIA/internal/config"
 	"github.com/Miguelas00/FusionIA/internal/conversation"
+	"github.com/Miguelas00/FusionIA/internal/gitsafe"
 	"github.com/Miguelas00/FusionIA/internal/orchestrator"
 	"github.com/Miguelas00/FusionIA/internal/provider"
 	"github.com/Miguelas00/FusionIA/internal/router"
@@ -59,7 +60,10 @@ func Run(a *app.App, opts Options) error {
 	}
 	p := tea.NewProgram(m)
 	b.p = p
-	_, err = p.Run()
+	final, err := p.Run()
+	if fm, ok := final.(model); ok && fm.restart && err == nil {
+		return ErrRestart
+	}
 	return err
 }
 
@@ -78,6 +82,7 @@ type resultMsg struct {
 	task app.Task
 	res  *runner.Result
 	err  error
+	snap *gitsafe.Snapshot // foto de antes de editar (nil si no se editó o no hay git)
 }
 
 type fallbackMsg struct{ text string }
@@ -142,6 +147,14 @@ type model struct {
 	reviewIdx    int
 	reviewExpand bool
 	flow         *flowRun // plan en ejecución
+
+	// Programar (fase 5): modo editar, deshacer y autocorrección
+	edit       bool // la IA puede editar archivos
+	inRepo     bool // la carpeta es un repo git (hay red de seguridad)
+	undo       []undoEntry
+	fix        *fixState
+	lastPrompt string
+	restart    bool // /recompilar: relanzar Batuta al salir
 }
 
 func newModel(a *app.App, mdStyle string, b *bridge, convs *conversation.Store) model {
@@ -166,7 +179,9 @@ func newModel(a *app.App, mdStyle string, b *bridge, convs *conversation.Store) 
 			limits = &l
 		}
 	}
+	inRepo := gitsafe.IsRepo(a.WorkDir)
 	return model{
+		edit: a.Cfg.EditDefault(inRepo), inRepo: inRepo,
 		claudeLimits: limits,
 		app:          a, bridge: b, input: ta, spin: sp, mdStyle: mdStyle, convs: convs,
 		conv: conversation.New(a.WorkDir), byTarget: map[string]int{}, width: 80, flows: flows,
@@ -230,6 +245,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case resultMsg:
 		return m.handleResult(msg)
+	case editReportMsg:
+		return m.handleEditReport(msg)
+	case undoDoneMsg:
+		return m.handleUndoDone(msg)
+	case diffMsg:
+		return m.handleDiff(msg)
+	case verifyOnlyMsg:
+		return m.handleVerifyOnly(msg)
+	case rebuildMsg:
+		return m.handleRebuild(msg)
 	case planReadyMsg:
 		return m.handlePlanReady(msg)
 	case stepStartMsg:
@@ -372,6 +397,8 @@ func (m model) submit(text string) (tea.Model, tea.Cmd) {
 		return m, tea.Println(m.wrap(echo + "\n" + stErr.Render("  ✗ "+err.Error()) + "\n"))
 	}
 	m.attachments = nil // van con este mensaje; la IA los recuerda en su sesión
+	task.AllowEdits = m.edit
+	m.lastPrompt = task.Prompt
 	if last := m.conv.LastTarget(); last != "" {
 		if t, err := config.ParseTarget(last); err == nil {
 			task.Prefer = &t
@@ -411,7 +438,20 @@ func (m model) launch(task app.Task, d router.Decision, header string) (tea.Mode
 	m.busyTarget, m.live, m.activity = d.Chain[0].String(), "", "pensando"
 
 	a, b, conv := m.app, m.bridge, m.conv
+	wantSnap := task.AllowEdits && m.inRepo
+	var reuse *gitsafe.Snapshot
+	if m.fix != nil {
+		reuse = m.fix.snap
+	}
 	run := func() tea.Msg {
+		var snap *gitsafe.Snapshot
+		if wantSnap { // la foto de seguridad, ANTES de que la IA toque nada
+			if reuse != nil {
+				snap = reuse
+			} else if s, err := gitsafe.Take(a.WorkDir); err == nil {
+				snap = &s
+			}
+		}
 		res, err := a.Run(ctx, task, d, app.RunOptions{
 			Timeout: taskTimeout,
 			OnFallback: func(from config.Target, err error) {
@@ -426,7 +466,7 @@ func (m model) launch(task app.Task, d router.Decision, header string) (tea.Mode
 				req.Prompt = conv.ContextFor(t.Provider) + req.Prompt
 			},
 		})
-		return resultMsg{task: task, res: res, err: err}
+		return resultMsg{task: task, res: res, err: err, snap: snap}
 	}
 	if header == "" {
 		return m, tea.Batch(run, m.spin.Tick)
@@ -481,6 +521,7 @@ func (m model) handleResult(r resultMsg) (tea.Model, tea.Cmd) {
 		m.cancel = nil
 	}
 	if r.err != nil {
+		m.fix = nil
 		msg := r.err.Error()
 		if strings.Contains(msg, "context canceled") {
 			msg = "tarea cancelada"
@@ -514,7 +555,12 @@ func (m model) handleResult(r resultMsg) (tea.Model, tea.Cmd) {
 		head += stDim.Render(" (" + res.Model + ")")
 	}
 	meta := stDim.Render(fmt.Sprintf("  %s tokens · %s", thousands(tokens), res.Duration.Round(100*time.Millisecond)))
-	return m, tea.Println(head + "\n" + m.markdown(res.Text) + "\n" + meta + warn)
+	printed := tea.Println(head + "\n" + m.markdown(res.Text) + "\n" + meta + warn)
+	if r.task.AllowEdits && r.snap != nil {
+		return m.checkEdits(r.snap, printed) // qué cambió y ¿sigue funcionando?
+	}
+	m.fix = nil
+	return m, printed
 }
 
 // runCommand ejecuta un comando con barra.
@@ -573,6 +619,39 @@ func (m model) runCommand(name, arg string) (tea.Model, tea.Cmd) {
 		}
 		m.attachments = nil
 		return out(stOK.Render("  Adjuntos quitados."))
+	case "editar":
+		switch strings.ToLower(arg) {
+		case "", "toggle":
+			m.edit = !m.edit
+		case "on", "si", "sí", "activar", "1":
+			m.edit = true
+		case "off", "no", "desactivar", "0":
+			m.edit = false
+		default:
+			return out(stErr.Render("  ✗ uso: /editar [on|off]"))
+		}
+		return out(m.editStateText())
+	case "deshacer":
+		if len(m.undo) == 0 {
+			return out(stDim.Render("  No hay ediciones que deshacer en esta sesión."))
+		}
+		m = m.startBusy("deshaciendo")
+		return m, tea.Sequence(tea.Println(m.wrap(echo)), tea.Batch(m.undoCmd(), m.spin.Tick))
+	case "diff":
+		if len(m.undo) == 0 {
+			return out(stDim.Render("  No hay ediciones recientes. (Con git: `git diff` enseña lo no commiteado.)"))
+		}
+		m = m.startBusy("calculando diff")
+		return m, tea.Sequence(tea.Println(m.wrap(echo)), tea.Batch(m.diffCmd(), m.spin.Tick))
+	case "verificar":
+		m = m.startBusy("verificando")
+		return m, tea.Sequence(tea.Println(m.wrap(echo)), tea.Batch(m.verifyCmd(), m.spin.Tick))
+	case "recompilar":
+		if !canRebuild(m.app.WorkDir) {
+			return out(stDim.Render("  /recompilar sirve para el propio Batuta (cmd/batuta/main.go). Para otros proyectos usa /verificar."))
+		}
+		m = m.startBusy("compilando")
+		return m, tea.Sequence(tea.Println(m.wrap(echo)), tea.Batch(m.rebuildCmd(), m.spin.Tick))
 	case "auto":
 		m.forced = nil
 		return out(stOK.Render("  Modo automático: Batuta elige la IA en cada mensaje."))
@@ -771,7 +850,7 @@ func (m model) View() string {
 	if m.forced != nil {
 		mode = stBadgeManual.Render("MANUAL")
 	}
-	leftInfo := " " + mode + stDim.Render(fmt.Sprintf("  %s · %s tokens", m.convLabel(), thousands(m.sessionTokens)))
+	leftInfo := " " + mode + " " + m.editBadge() + stDim.Render(fmt.Sprintf("  %s · %s tokens", m.convLabel(), thousands(m.sessionTokens)))
 	if q := m.quotaBadge(); q != "" {
 		leftInfo += stDim.Render(" · ") + q
 	}

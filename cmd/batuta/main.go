@@ -17,6 +17,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -25,6 +26,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/Miguelas00/FusionIA/internal/app"
@@ -125,6 +127,14 @@ func cmdTUI(opts tui.Options) int {
 		return 1
 	}
 	if err := tui.Run(a, opts); err != nil {
+		if errors.Is(err, tui.ErrRestart) { // /recompilar: arrancar la versión nueva, continuando la conversación
+			if self, e := os.Executable(); e == nil {
+				if e = syscall.Exec(self, []string{"batuta", "-c"}, os.Environ()); e != nil {
+					fmt.Fprintln(os.Stderr, "no pude reiniciar:", e)
+				}
+			}
+			return 0
+		}
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1
 	}

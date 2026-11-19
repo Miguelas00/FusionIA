@@ -87,3 +87,25 @@ func TestEnabledReactivates(t *testing.T) {
 		t.Fatalf("enabled debería reactivar agy:x: %v", m.Disabled)
 	}
 }
+
+func TestEditAndAutoFixDefaults(t *testing.T) {
+	c, err := Parse(defaultsYAML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.EditDefault(true) || c.EditDefault(false) {
+		t.Error("editar:auto debe activarse solo en repos git")
+	}
+	if c.AutoFixTries() != 2 {
+		t.Errorf("autocorregir por defecto = %d", c.AutoFixTries())
+	}
+	zero := 0
+	over := &Config{AutoFix: &zero, Edit: "si", Verify: []string{"make"}}
+	m := Merge(c, over)
+	if m.AutoFixTries() != 0 || !m.EditDefault(false) || len(m.Verify) != 1 {
+		t.Errorf("merge: %+v", m)
+	}
+	if !m.IsDisabled(Target{Provider: "agy", Model: "claude-sonnet-4-6"}) {
+		t.Error("claude de agy debe seguir desactivado")
+	}
+}

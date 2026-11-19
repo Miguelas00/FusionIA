@@ -167,3 +167,11 @@ func TestClaudeLimits(t *testing.T) {
 		t.Error("otra línea no son límites")
 	}
 }
+
+func TestAgyDeniedActionsKeepsEdits(t *testing.T) {
+	out := []byte(`{"conversation_id":"x","status":"SUCCESS","response":"","usage":{"input_tokens":5,"output_tokens":1},"denied_actions":[{"action":"command","display_name":"Bash"}]}`)
+	r, err := agy.Parse(out)
+	if err != nil || !strings.Contains(r.Text, "Bash") {
+		t.Fatalf("debe devolver un aviso, no fallar: %v %+v", err, r)
+	}
+}

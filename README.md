@@ -6,7 +6,7 @@ Orquestador de terminal que dirige varias IAs (Claude Code, Antigravity y más)
 **usando tus suscripciones**, no APIs: cada tarea va a la IA que mejor y más
 barato la hace, de forma automática, y siempre puedes forzar la elección.
 
-> Estado: fase 5 (distribución). Fase 4 (ahorro: modo ligero, cuota real de Claude, caché, estadísticas y avisos de gasto). Ver [PLAN.md](PLAN.md) y [CONTEXT_IA.md](CONTEXT_IA.md).
+> Estado: fase 5 (programar + distribución). **Roadmap: [ROADMAP.md](ROADMAP.md).** Fase 4 (ahorro: modo ligero, cuota real de Claude, caché, estadísticas y avisos de gasto). Ver [PLAN.md](PLAN.md) y [CONTEXT_IA.md](CONTEXT_IA.md).
 
 ![Demo de Batuta](demos/fase-2.gif)
 
@@ -44,6 +44,18 @@ En la interfaz: `/flujo memoria …` o `/plan …`, revisas el plan (←→ camb
 Puedes crear tus propios flujos: ver [docs/flujos.md](docs/flujos.md).
 
 ![Demo de la fase 3](demos/fase-3.gif)
+
+### Programar (fase 5)
+Dentro de un repo git, Batuta edita tu código y te protege:
+```text
+› arregla el bug de la función Suma, el test falla      (→ Gemini Flash: cambio normal)
+  ✏ Cambios: 1 archivo +1 −1
+  ✓ Verificado (go test ./... · 200ms)
+```
+`/editar` activa o desactiva las ediciones · `/diff` enseña el cambio · `/deshacer` vuelve atrás ·
+`/verificar` compila y prueba · `/recompilar` recompila Batuta y se reinicia. Si la verificación falla, la IA recibe el
+error y lo arregla sola (hasta 2 veces). El router reparte por dificultad: pequeño/normal → Gemini, difícil → Sonnet,
+enorme → Opus. Configura `verificar:`, `autocorregir:` y `editar:` en `.batuta/config.yaml`. Ver [ROADMAP.md](ROADMAP.md).
 
 ### Ahorro (fase 4)
 ```bash

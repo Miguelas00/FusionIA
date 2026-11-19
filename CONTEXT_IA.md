@@ -121,6 +121,8 @@ internal/provider/provider.go   interfaz Provider + tipos + errores (ErrQuota, E
 internal/provider/exec.go       ejecución segura de CLIs (sin shell, límites, detección de "inicia sesión")
 internal/provider/claude/       adaptador Claude Code
 internal/provider/agy/          adaptador Antigravity
+internal/gitsafe/               foto de seguridad del proyecto con git (diff / deshacer)
+internal/verify/                compila y prueba tras editar; autocorrección
 internal/config/                config YAML (defaults.yaml embebido + global + proyecto)
 internal/router/                clasificador de tareas, reglas, @override, explicación
 internal/runner/                ejecuta la cadena con fallback y registra uso
@@ -230,13 +232,17 @@ descartado** (sería API de pago). **Su PC no soporta modelos locales → Ollama
 (hay `~/.gemini/oauth_creds.json` de un uso anterior, pero el shim de mise no tiene versión): opcional, solo si aporta
 Gemini Pro. Fase 5 reducida a: distribución (GoReleaser + instalador), explorar `agy acp` y, opcional, Gemini CLI.
 
-**Fase 5 hecha (rama `fase-5-mas-ias`)**: GoReleaser (`.goreleaser.yaml`), workflow `.github/workflows/release.yml`
-(solo al crear una etiqueta `v*`; no afecta al desarrollo normal), `install.sh` con verificación SHA-256, `app.Version`
-ahora es `var` (se inyecta con ldflags). Exploración de `agy acp` en `docs/acp.md`: latencia ~25 s → ~3 s, tokens casi
-igual (caché) → no se implementa, queda como mejora futura. Gemini CLI: el usuario lo probó y no funciona → descartado.
-El usuario aún quiere retocar cosas antes de publicar una release: **no crear etiquetas `v*` sin que lo pida**.
+**Fase 5 (rama `fase-5-mas-ias`, PR #5) — hecha, esperando visto bueno.** El usuario quiere usar Batuta **sobre todo para
+programar** (LunaWindow, trabajos de programación). Hecho: modo editar (`/editar`), foto de seguridad con git
+(`internal/gitsafe`: `/diff`, `/deshacer`), verificación + autocorrección (`internal/verify`, config `verificar`/`autocorregir`),
+router de código por dificultad (`router/level.go`, reglas `programar-*`: pequeño/normal → Gemini, difícil → Sonnet,
+enorme → Opus), `/verificar`, `/recompilar` (reinicia con `-c`), distribución (GoReleaser, `release.yml` solo con etiqueta,
+`install.sh`), exploración `agy acp` (`docs/acp.md`). Hallazgo clave: **agy en `--print` no puede pedir permiso para
+ejecutar comandos y se detiene sin respuesta** → en modo editar se le pide que solo edite archivos (Batuta verifica).
+Descartados: Codex (sin ChatGPT), Ollama (PC sin recursos), Gemini CLI (no funciona). **No crear etiquetas `v*` sin que lo pida.**
+**Roadmap completo y siguiente trabajo: [ROADMAP.md](ROADMAP.md).** Falta probar el modo editar con Claude (solo se probó con Gemini).
 
-**Siguiente paso**: esperar los retoques del usuario y su visto bueno para abrir el PR de la fase 5.
+**Siguiente paso**: ver ROADMAP.md (sección A: programar «increíble»); el usuario hará retoques y dará el visto bueno al PR #5.
 
 **Forma de trabajar acordada con el usuario** (respetarla en los próximos chats):
 - Responder siempre en **español**.
@@ -290,6 +296,10 @@ con `@agy:gemini-3.8-flash-low` en las pruebas reales. Ojo con las frases de pru
 
 ## 9. Bitácora
 
+- **2026-11-19** — **Fase 5**: Batuta pasa a centrarse en programar. Modo editar con foto de seguridad (git), `/diff`,
+  `/deshacer`, verificación y autocorrección, router por dificultad, `/recompilar`, GoReleaser + `install.sh`. Probado de
+  principio a fin con Gemini (arreglar un bug: editó, verificó con `go test`, deshizo). Descubierto que `agy --print` aborta
+  si intenta ejecutar comandos (hay que decirle que solo edite). Ver ROADMAP.md.
 - **2026-11-19** — Fin del primer chat de trabajo (se continúa en otro). PR #4 abierto, pendiente de visto bueno.
 - **2026-11-19** — **Fase 3 mergeada (PR #3).** Fase 4 completa: modo ligero (medido: Claude 33.686 → 3.691 tokens
   por llamada), cuota real de Claude (5 h 48 %, semana 34 % al probar) con parada al 95 % y bloqueo de uso extra,
