@@ -8,7 +8,7 @@ barato la hace, de forma automática, y siempre puedes forzar la elección.
 
 > Estado: fase 2 (interfaz de terminal con memoria). Ver [PLAN.md](PLAN.md) y [CONTEXT_IA.md](CONTEXT_IA.md).
 
-![Demo de Batuta](demos/fase-2.gif) Ver [PLAN.md](PLAN.md) y [CONTEXT_IA.md](CONTEXT_IA.md).
+![Demo de Batuta](demos/fase-2.gif)
 
 ## Requisitos
 - [mise](https://mise.jdx.dev) (instala la versión de Go del proyecto)
