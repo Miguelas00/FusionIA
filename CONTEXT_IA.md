@@ -225,9 +225,10 @@ Previsto: `internal/orchestrator/` y `internal/workspace/` (fase 3), `internal/c
 ## 7. Estado actual y siguiente paso
 
 **Estado**: Fases 0-4 mergeadas (PR #4 mergeado el 2026-11-19). Rama `fase-5-mas-ias` creada desde `main`.
-**Decisión del usuario**: solo tiene suscripciones de **Claude Pro y Google/Gemini**. **No hay ChatGPT → Codex CLI queda descartado**
-(sería API de pago). Fase 5 = Gemini CLI (cuenta Google, OAuth en `~/.gemini/`; el shim de mise no tiene versión fijada),
-Ollama (local, gratis; no instalado) y distribución (GoReleaser + instalador) + explorar `agy acp`.
+**Decisión del usuario**: solo tiene suscripciones de **Claude Pro y Google/Gemini (vía agy)**. **No hay ChatGPT → Codex
+descartado** (sería API de pago). **Su PC no soporta modelos locales → Ollama descartado.** Gemini CLI no está instalado
+(hay `~/.gemini/oauth_creds.json` de un uso anterior, pero el shim de mise no tiene versión): opcional, solo si aporta
+Gemini Pro. Fase 5 reducida a: distribución (GoReleaser + instalador), explorar `agy acp` y, opcional, Gemini CLI.
 
 **Siguiente paso**: presentar el plan detallado de la fase 5 y esperar visto bueno antes de programar.
 
