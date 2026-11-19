@@ -66,7 +66,7 @@ func (m model) welcome() string {
 	}
 	left.WriteString(stDim.Render(pad("Conversación", 14)) + conv + "\n\n")
 	left.WriteString(stUser.Render("/") + stDim.Render(" comandos · ") + stUser.Render("@") + stDim.Render(" elegir IA · ") +
-		stDim.Render("Esc cancelar · Ctrl+C salir"))
+		stUser.Render("/plan") + stDim.Render(" trabajos grandes · Esc cancelar"))
 
 	inner := width - 4 // borde + padding
 	lg := logo()

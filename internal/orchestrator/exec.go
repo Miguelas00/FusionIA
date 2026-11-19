@@ -123,7 +123,7 @@ func (p *Plan) stepPrompt(n int, s *Step, outputs map[string]StepResult) string 
 		fmt.Fprintf(&b, "\n=== Resultado del paso «%s» ===\n%s\n=== Fin del paso «%s» ===\n", r.Step.Title, text, r.Step.Title)
 	}
 	if s.Files && len(p.Files) > 0 {
-		b.WriteString("\nArchivos adjuntos (léelos tú directamente desde el disco):\n- ")
+		b.WriteString("\nArchivos adjuntos (léelos tú directamente desde el disco; céntrate en ellos):\n- ")
 		b.WriteString(strings.Join(p.Files, "\n- "))
 		b.WriteString("\n")
 	}

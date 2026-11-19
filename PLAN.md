@@ -57,8 +57,8 @@ Objetivo: abrir `batuta` y chatear con una TUI cómoda.
 
 ## Fase 3 — Orquestación (el corazón del proyecto)
 Objetivo: una petición compleja se divide en pasos repartidos entre IAs.
-1. Planificador: Claude genera el plan en JSON estructurado (pasos, dependencias, IA sugerida,
-   entradas/salidas) con `--json-schema`.
+1. Planificador: Gemini Flash Low genera el plan en JSON estructurado (pasos, dependencias, tipo de tarea)
+   con `--json-schema`; la IA de cada paso la asigna el router de Batuta.
 2. Pantalla "aprobar plan" en la TUI: ver pasos y cambiar la IA/modelo de cualquiera antes de ejecutar.
 3. Ejecutor: grafo de pasos, pasos independientes en paralelo (goroutines), progreso en vivo.
 4. Espacio compartido `.batuta/runs/<id>/`: salida de cada paso en archivos; entre IAs se pasan

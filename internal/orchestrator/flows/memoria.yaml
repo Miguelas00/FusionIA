@@ -11,6 +11,7 @@ steps:
     files: true
     prompt: |
       Lee con atención TODO el material adjunto (enunciado, apuntes, código, resultados…).
+      Limítate a los archivos adjuntos: NO explores otras carpetas ni archivos del proyecto.
       Prepara una ficha detallada para que otra persona pueda redactar la memoria SIN ver el material:
       1. Objetivo de la práctica y qué pide exactamente el enunciado (apartados, preguntas, formato, extensión, rúbrica si la hay).
       2. Conceptos teóricos necesarios, explicados brevemente.

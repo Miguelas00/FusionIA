@@ -65,6 +65,9 @@ compartir cuentas ni ofrecerlo como servicio en la nube con suscripciones ajenas
 | Memoria de conversación | Cada IA **reanuda su propia sesión** (`--resume` / `--conversation`); a la que entra a mitad se le pasa **solo lo que se perdió** (máx. ~16k caracteres, mensajes recortados a 2.500) | No reenviar nunca la conversación entera: ahorra tokens. Verificado con Claude y agy. |
 | Seguimientos | Un mensaje sin tipo claro ("hazlo más corto") **sigue con la misma IA** | Evita cambios de IA innecesarios (cada cambio cuesta pasar contexto). |
 | Universidad | Hace falta una palabra **fuerte** (práctica, memoria, TFG, TFM, enunciado, rúbrica, entregable); "asignatura", "profesor"… solo suman | Una mención suelta ("mi asignatura favorita") no debe gastar Opus. |
+| Orquestación | Flujos YAML + planificador automático; **la IA de cada paso la decide el router**, no el planificador; el usuario aprueba el plan | Control y gasto predecible. El planificador solo propone pasos y tipos. |
+| Planificador | **Gemini Flash Low** en carpeta vacía con `--json-schema` | Flash High piensa de más (~160 s, 29k tokens) para el mismo plan; Low tarda ~7 s. Carpeta vacía: no se pone a explorar. |
+| Paso a paso | Cada paso recibe **solo los resultados** de los pasos que necesita (máx. 24k caracteres cada uno) y los adjuntos solo si los lee | El caro (Opus) nunca recibe el material completo, solo la ficha de Gemini. |
 | Router v1 | **Reglas por palabras clave + tamaño de entrada**, sin llamar a ninguna IA para decidir | Decidir no gasta cuota y es predecible. Las reglas viven en YAML y el usuario las cambia. |
 | Estado de cuotas y uso | **Global** en `~/.local/state/batuta/` (`quota.json`, `usage.jsonl`), no por proyecto | Las cuotas son de la cuenta, no del proyecto. `BATUTA_STATE_DIR` lo cambia (tests/demos). |
 | Cuota de Claude | Por **cuenta** (si se agota, todos sus modelos); en agy, por **modelo** | Así funciona cada suscripción. Configurable en `internal/usage` (`accountWide`). |
@@ -106,6 +109,7 @@ Usuario (TUI / CLI)
 
 ```
 cmd/batuta/main.go              CLI: TUI (sin argumentos, -c para continuar), prompt, route, providers, quota, config
+internal/orchestrator/          planes, flujos (flows/*.yaml embebidos), planificador automático y ejecutor
 internal/conversation/          conversaciones: turnos, sesiones por IA, contexto perdido, guardado en disco
 internal/app/                   une proveedores + config + router + cuotas (lo usan CLI y TUI)
 internal/tui/                   interfaz interactiva (Bubble Tea)
@@ -177,12 +181,21 @@ Previsto: `internal/orchestrator/` y `internal/workspace/` (fase 3), `internal/c
 - [x] Adjuntar archivos desde la TUI: `/adjuntar` con explorador de carpetas en el menú, `/quitar`; la IA los lee del disco
 - [x] GIF de la demo: `demos/fase-2.gif` (grabar: `mise exec vhs@0.12.1 ttyd@1.7.7 -- vhs demos/fase-2.tape`, usa solo Gemini)
 
-### Fase 3 — Orquestación
-- [ ] Planificador: dividir petición en pasos (con `--json-schema` para que el plan salga estructurado)
-- [ ] Espacio compartido `.batuta/` (plan.md, resúmenes, artefactos)
-- [ ] Flujos predefinidos: `investigar`, `programar`, `documento`, `revisar`
-- [ ] Modo "aprobar plan" y edición de asignaciones antes de ejecutar
-- [ ] Ejecución en paralelo de pasos independientes
+### Fase 3 — Orquestación (rama `fase-3-orquestacion`, PR #3) — checkpoint a mitad, esperando opinión
+**Primera mitad (hecha):**
+- [x] `internal/orchestrator`: planes con pasos, dependencias, validación (ciclos, máx. 8) y asignación de IA por el router
+- [x] Flujos incluidos (YAML embebido): `memoria`, `investigar`, `programar`; el usuario puede añadir los suyos
+      en `~/.config/batuta/flujos/` o `.batuta/flujos/` (mismo nombre = sustituye al incluido)
+- [x] Planificador automático `/plan`: Gemini Flash Low + `--json-schema` en carpeta vacía (~7 s, ~11k tokens)
+- [x] Pantalla de aprobación en la TUI: ↑↓ paso, ←→ cambiar IA, `e` instrucciones, Enter ejecutar, Esc cancelar; gasto previsto
+- [x] Ejecutor secuencial: cada paso recibe solo los resultados que necesita; adjuntos solo a los pasos que leen;
+      salidas en `.batuta/runs/<fecha>-<título>/` (plan.md + un .md por paso); solo pasos `edits` pueden editar
+- [x] Progreso en vivo (✓ ⠸ ·) y resultado final en markdown; el resultado entra en la conversación (se puede seguir)
+**Segunda mitad (tras el checkpoint):**
+- [ ] Pasos independientes en paralelo
+- [ ] CLI: `batuta flujos`, `batuta flujo <nombre> "…"`, `batuta plan "…"` (con confirmación o `-y`)
+- [ ] Documentar cómo crear flujos propios + ejemplo
+- [ ] GIF de la demo
 
 ### Fase 4 — Ahorro avanzado
 - [ ] Caché por hash; reutilización de sesiones
@@ -197,10 +210,10 @@ Previsto: `internal/orchestrator/` y `internal/workspace/` (fase 3), `internal/c
 
 ## 7. Estado actual y siguiente paso
 
-**Estado**: **Fase 2 completa** (rama `fase-2-tui`, PR #2): interfaz estilo Claude Code/agy, menús `/` y `@`,
-memoria de conversación, respuestas en vivo, adjuntos y GIF. **Esperando visto bueno** para hacer merge.
+**Estado**: Fase 2 mergeada (PR #2). **Fase 3 a mitad: checkpoint** (rama `fase-3-orquestacion`, PR #3 en borrador):
+flujos, `/plan`, pantalla de aprobación y ejecutor secuencial funcionando. **Esperando la opinión del usuario.**
 
-**Siguiente paso**: tras el merge, presentar el plan detallado de la fase 3 (orquestación) y esperar aprobación.
+**Siguiente paso**: aplicar el feedback y hacer la segunda mitad (paralelo, CLI, flujos propios, GIF).
 
 **Pendientes conocidos**
 - La sesión de `agy` puede caducar: Batuta lo detecta (`ErrAuth`) y pasa a otra IA; hay que volver a abrir `agy` para iniciar sesión.
@@ -245,6 +258,10 @@ con `@agy:gemini-3.8-flash-low` en las pruebas reales. Ojo con las frases de pru
 
 ## 9. Bitácora
 
+- **2026-11-19** — **Fase 2 mergeada (PR #2).** Fase 3, primera mitad: orquestador, flujos memoria/investigar/
+  programar, `/plan`, aprobación con cambio de IA, ejecutor secuencial con progreso en vivo. Probado de principio a
+  fin con Gemini (memoria en 3 pasos, 134 s, 88k tokens). Lecciones: el paso "leer" exploraba todo el proyecto
+  (corregido: limitarse a los adjuntos); el planificador con Flash High tardaba ~160 s (cambiado a Flash Low, 7 s).
 - **2026-11-19** — Fase 2 completada: pantalla limpia al entrar, respuestas en vivo (stream-json de claude y agy),
   `/adjuntar` con explorador de carpetas y `/quitar`, GIF de la demo con vhs (solo Gemini).
 - **2026-11-19** — Checkpoint aprobado con cambios: caja abajo del todo, menús `/` y `@`, tarjeta con logo.

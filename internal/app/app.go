@@ -86,6 +86,7 @@ type Task struct {
 	Prefer     *config.Target // IA de la conversación en curso (para seguimientos)
 	AllowEdits bool           // la IA puede editar archivos sin preguntar (pasos aprobados)
 	JSONSchema string         // la respuesta debe cumplir este esquema
+	WorkDir    string         // carpeta de trabajo (vacío = la del proyecto)
 }
 
 // Prepare interpreta @destino y adjuntos. `forced` (de flags o de la TUI)
@@ -135,8 +136,12 @@ func (a *App) Decide(t Task) (router.Decision, error) {
 func (a *App) Run(ctx context.Context, t Task, d router.Decision, opts RunOptions) (*runner.Result, error) {
 	r := &runner.Runner{Providers: a.Providers, Store: a.Store, Cooldown: a.Cfg.QuotaCooldown,
 		OnFallback: opts.OnFallback, Before: opts.Before, OnEvent: opts.OnEvent}
+	wd := a.WorkDir
+	if t.WorkDir != "" {
+		wd = t.WorkDir
+	}
 	return r.Run(ctx, d, provider.Request{
-		Prompt: t.FullPrompt, WorkDir: a.WorkDir, AddDirs: t.Dirs, ReadOnly: t.ReadOnly,
+		Prompt: t.FullPrompt, WorkDir: wd, AddDirs: t.Dirs, ReadOnly: t.ReadOnly,
 		AllowEdits: t.AllowEdits, JSONSchema: t.JSONSchema, Timeout: opts.Timeout,
 	})
 }

@@ -22,6 +22,8 @@ var commands = []command{
 	{[]string{"ayuda", "help", "?"}, "", "muestra la ayuda"},
 	{[]string{"usar", "use", "model", "provider"}, "<ia>", "fija una IA para los siguientes mensajes (modo manual)"},
 	{[]string{"auto"}, "", "vuelve al modo automático: Batuta elige la IA"},
+	{[]string{"plan"}, "<petición>", "divide un trabajo grande en pasos y reparte las IAs (lo apruebas antes)"},
+	{[]string{"flujo", "flow"}, "<nombre> <petición>", "ejecuta un flujo de varios pasos: memoria, investigar, programar…"},
 	{[]string{"nueva", "new"}, "", "empieza una conversación nueva"},
 	{[]string{"reanudar", "resume"}, "<conversación>", "retoma una conversación guardada"},
 	{[]string{"adjuntar", "attach", "add"}, "<archivo>", "adjunta un archivo a tu próximo mensaje (la IA lo lee del disco)"},
@@ -70,7 +72,8 @@ func helpText() string {
 	b.WriteString("  Escribe lo que necesites y pulsa Enter: Batuta elige la mejor IA y te dice por qué.\n")
 	b.WriteString("  La conversación se recuerda: puedes decir \"ahora hazlo más corto\" y sigue con la misma IA.\n")
 	b.WriteString("  " + stUser.Render("@claude:opus …") + " al principio de un mensaje elige la IA solo para ese mensaje.\n")
-	b.WriteString("  " + stUser.Render("/adjuntar") + " añade archivos (enunciados, apuntes, código…) a tu próximo mensaje.\n\n")
+	b.WriteString("  " + stUser.Render("/adjuntar") + " añade archivos (enunciados, apuntes, código…) a tu próximo mensaje.\n")
+	b.WriteString("  " + stUser.Render("/flujo memoria …") + " o " + stUser.Render("/plan …") + " para trabajos grandes: varias IAs, cada una en lo suyo.\n\n")
 	b.WriteString(stBold.Render("Comandos") + stDim.Render("  (escribe / para verlos en un menú)") + "\n")
 	for _, c := range commands {
 		name := "/" + c.names[0]

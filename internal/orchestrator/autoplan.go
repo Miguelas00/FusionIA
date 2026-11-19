@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -18,6 +19,9 @@ import (
 const planSchema = `{"type":"object","properties":{"steps":{"type":"array","minItems":1,"maxItems":5,"items":{"type":"object","properties":{"id":{"type":"string"},"title":{"type":"string"},"kind":{"type":"string","enum":["read","plan","write","academic","code","review","simple"]},"instruction":{"type":"string"},"needs":{"type":"array","items":{"type":"string"}},"uses_files":{"type":"boolean"},"edits_files":{"type":"boolean"}},"required":["id","title","kind","instruction","needs","uses_files","edits_files"]}}},"required":["steps"]}`
 
 const plannerPrompt = `Eres el planificador de Batuta, que reparte un trabajo entre varias IAs.
+IMPORTANTE: tu ÚNICA tarea es devolver el plan. NO hagas el trabajo, NO busques información, NO leas
+archivos y NO uses ninguna herramienta. Responde directamente con el JSON del plan.
+
 Divide la petición del usuario en el MENOR número de pasos posible (entre 1 y 5): cada paso es una llamada
 a una IA y gasta cuota. Si se puede hacer bien en 1 o 2 pasos, no uses más.
 
@@ -75,10 +79,17 @@ func AutoPlan(ctx context.Context, a *app.App, goal string, files []string) (*Pl
 	if err != nil {
 		return nil, nil, fmt.Errorf("planificador: %w", err)
 	}
+	// Carpeta vacía: el planificador no tiene nada que explorar (más rápido y barato).
+	empty, err := os.MkdirTemp("", "batuta-plan-")
+	if err != nil {
+		return nil, nil, err
+	}
+	defer os.RemoveAll(empty)
 	task := app.Task{
 		Prompt:     goal,
 		FullPrompt: fmt.Sprintf(plannerPrompt, goal, names),
 		JSONSchema: planSchema,
+		WorkDir:    empty,
 	}
 	res, err := a.Run(ctx, task, d, app.RunOptions{Timeout: 5 * time.Minute})
 	if err != nil {

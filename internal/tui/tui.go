@@ -23,6 +23,7 @@ import (
 	"github.com/Miguelas00/FusionIA/internal/app"
 	"github.com/Miguelas00/FusionIA/internal/config"
 	"github.com/Miguelas00/FusionIA/internal/conversation"
+	"github.com/Miguelas00/FusionIA/internal/orchestrator"
 	"github.com/Miguelas00/FusionIA/internal/provider"
 	"github.com/Miguelas00/FusionIA/internal/router"
 	"github.com/Miguelas00/FusionIA/internal/runner"
@@ -130,6 +131,13 @@ type model struct {
 	histIdx int
 
 	attachments []string // rutas absolutas para el próximo mensaje
+
+	// Orquestación (fase 3)
+	flows        []orchestrator.Flow
+	review       *orchestrator.Plan // plan esperando aprobación
+	reviewIdx    int
+	reviewExpand bool
+	flow         *flowRun // plan en ejecución
 }
 
 func newModel(a *app.App, mdStyle string, b *bridge, convs *conversation.Store) model {
@@ -147,9 +155,10 @@ func newModel(a *app.App, mdStyle string, b *bridge, convs *conversation.Store) 
 
 	sp := spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(lipgloss.NewStyle().Foreground(colAccent)))
 
+	flows, _ := orchestrator.LoadFlows(a.WorkDir)
 	return model{
 		app: a, bridge: b, input: ta, spin: sp, mdStyle: mdStyle, convs: convs,
-		conv: conversation.New(a.WorkDir), byTarget: map[string]int{}, width: 80,
+		conv: conversation.New(a.WorkDir), byTarget: map[string]int{}, width: 80, flows: flows,
 	}
 }
 
@@ -206,6 +215,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case resultMsg:
 		return m.handleResult(msg)
+	case planReadyMsg:
+		return m.handlePlanReady(msg)
+	case stepStartMsg:
+		return m.handleStepStart(msg)
+	case stepDoneMsg:
+		return m.handleStepDone(msg)
+	case flowDoneMsg:
+		return m.handleFlowDone(msg)
 	}
 
 	var cmd tea.Cmd
@@ -214,6 +231,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+	// Plan esperando aprobación: las teclas son para la pantalla del plan.
+	if m.review != nil {
+		return m.handleReviewKey(k)
+	}
 	// Menú abierto: las flechas, Tab, Enter y Esc son para el menú.
 	if len(m.sugs) > 0 {
 		switch k.String() {
@@ -297,7 +318,7 @@ func (m *model) afterInputChange() {
 		}
 	}
 	prev := len(m.sugs)
-	m.sugs = suggestionsFor(v, m.app.Targets(), m.recent, m.app.WorkDir)
+	m.sugs = suggestionsFor(v, sugCtx{targets: m.app.Targets(), recent: m.recent, workDir: m.app.WorkDir, flows: m.flows})
 	if len(m.sugs) != prev || m.sugIdx >= len(m.sugs) {
 		m.sugIdx = 0
 	}
@@ -434,6 +455,14 @@ func (m model) runCommand(name, arg string) (tea.Model, tea.Cmd) {
 		}
 		m.conv, m.lastTarget = c, c.LastTarget()
 		return m, tea.Println(m.wrap(echo) + "\n" + m.transcript())
+	case "flujo":
+		name, goal, _ := strings.Cut(arg, " ")
+		if name == "" {
+			return out(stDim.Render("  Escribe /flujo y elige uno del menú: ") + flowNames(m.flows))
+		}
+		return m.startFlow(name, strings.TrimSpace(goal))
+	case "plan":
+		return m.startAutoPlan(arg)
 	case "adjuntar":
 		if arg == "" {
 			return out(stDim.Render("  Escribe /adjuntar y elige un archivo del menú (o escribe su ruta)."))
@@ -584,8 +613,15 @@ func (m model) View() string {
 	w := max(20, m.width)
 	var parts []string
 
+	// 0. Plan esperando aprobación: ocupa la zona de abajo.
+	if m.review != nil {
+		return m.reviewView(w)
+	}
+
 	// 1. Respuesta en vivo + qué está haciendo la IA
-	if m.busy {
+	if m.flow != nil {
+		parts = append(parts, m.flowView(w))
+	} else if m.busy {
 		target := m.busyTarget
 		if target == "" {
 			target = "siguiente IA"
@@ -770,4 +806,12 @@ func thousands(n int) string {
 		b.WriteRune(c)
 	}
 	return b.String()
+}
+
+func flowNames(flows []orchestrator.Flow) string {
+	var ns []string
+	for _, f := range flows {
+		ns = append(ns, f.Name)
+	}
+	return strings.Join(ns, ", ")
 }

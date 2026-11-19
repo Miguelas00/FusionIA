@@ -9,6 +9,7 @@ import (
 
 	"github.com/Miguelas00/FusionIA/internal/config"
 	"github.com/Miguelas00/FusionIA/internal/conversation"
+	"github.com/Miguelas00/FusionIA/internal/orchestrator"
 )
 
 // suggestion es una fila del menú que aparece al escribir "/" o "@".
@@ -22,7 +23,16 @@ type suggestion struct {
 const maxSuggestions = 7
 
 // suggestionsFor calcula el menú según lo escrito.
-func suggestionsFor(value string, targets []config.Target, recent []conversation.Summary, workDir string) []suggestion {
+// sugCtx es lo que hace falta para calcular los menús.
+type sugCtx struct {
+	targets []config.Target
+	recent  []conversation.Summary
+	workDir string
+	flows   []orchestrator.Flow
+}
+
+func suggestionsFor(value string, c sugCtx) []suggestion {
+	targets, recent, workDir := c.targets, c.recent, c.workDir
 	if strings.Contains(value, "\n") {
 		return nil
 	}
@@ -38,6 +48,10 @@ func suggestionsFor(value string, targets []config.Target, recent []conversation
 			return conversationSuggestions(arg, recent)
 		case "adjuntar":
 			return pathSuggestions(arg, workDir)
+		case "flujo":
+			if !strings.Contains(arg, " ") {
+				return flowSuggestions(arg, c.flows)
+			}
 		}
 	case strings.HasPrefix(value, "@") && !strings.Contains(value, " "):
 		return targetSuggestions(value[1:], targets, "@", false)
@@ -211,4 +225,15 @@ func humanSize(n int64) string {
 	default:
 		return fmt.Sprintf("%.1f MB", float64(n)/1024/1024)
 	}
+}
+
+func flowSuggestions(filter string, flows []orchestrator.Flow) []suggestion {
+	var out []suggestion
+	for _, f := range flows {
+		if !strings.HasPrefix(f.Name, strings.ToLower(filter)) {
+			continue
+		}
+		out = append(out, suggestion{label: f.Name, desc: f.Description, fill: "/flujo " + f.Name + " "})
+	}
+	return out
 }

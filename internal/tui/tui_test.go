@@ -62,7 +62,7 @@ func TestParseForced(t *testing.T) {
 }
 
 func press(m model, text string) model {
-	m.input.SetValue(text)
+	m.setInput(text) // como si se hubiera escrito: recalcula el menú
 	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	return next.(model)
 }
@@ -212,5 +212,40 @@ func TestAttachFlow(t *testing.T) {
 	m = press(m, "/adjuntar no-existe.pdf")
 	if len(m.attachments) != 0 {
 		t.Fatal("no debe adjuntar archivos que no existen")
+	}
+}
+
+func TestFlowReviewScreen(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	m := newModel(testApp(t), "dark", nil, nil)
+	m.welcomed = true
+	m = typeText(m, "/flujo me")
+	if len(m.sugs) != 1 || m.sugs[0].label != "memoria" {
+		t.Fatalf("'/flujo me' debería sugerir memoria: %+v", m.sugs)
+	}
+	m = press(m, "/flujo memoria Haz la memoria de la práctica 2 de Redes")
+	if m.review == nil || len(m.review.Steps) != 3 {
+		t.Fatalf("debería abrirse el plan con 3 pasos: %+v", m.review)
+	}
+	v := m.View()
+	for _, want := range []string{"Plan:", "Leer el enunciado", "claude:opus", "Gasto:", "Enter"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("la pantalla del plan debería mostrar %q:\n%s", want, v)
+		}
+	}
+	// Bajar al paso 2 (Opus) y cambiar la IA con →
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	next, _ = next.(model).Update(tea.KeyMsg{Type: tea.KeyRight})
+	m = next.(model)
+	if got := m.review.Steps[1].Target().String(); got != "claude:sonnet" {
+		t.Fatalf("→ debería pasar de opus a sonnet, no a %s", got)
+	}
+	if !strings.Contains(m.review.CostSummary(), "sonnet") {
+		t.Error("el gasto debería actualizarse")
+	}
+	// Esc cancela sin ejecutar nada.
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if m = next.(model); m.review != nil || m.busy {
+		t.Fatal("Esc debería cancelar el plan")
 	}
 }

@@ -10,7 +10,8 @@ steps:
     files: true
     prompt: |
       Investiga a fondo este tema: «{{peticion}}»
-      Usa los archivos adjuntos si los hay y busca en internet si lo necesitas.
+      Usa los archivos adjuntos si los hay y busca en internet si lo necesitas. No explores otras
+      carpetas ni archivos del ordenador.
       Devuelve notas organizadas: datos clave, definiciones, cifras (con su fuente), puntos de vista distintos
       y enlaces a las fuentes. Sé fiel a las fuentes; no inventes.
 
