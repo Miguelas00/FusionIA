@@ -57,6 +57,8 @@ func main() {
 		code = cmdConfig(os.Args[2:])
 	case "route":
 		code = cmdRun(ctx, os.Args[2:], true)
+	case "uso", "usage":
+		code = cmdUsage(os.Args[2:])
 	case "flujos", "flows":
 		code = cmdFlows()
 	case "flujo", "flow":
@@ -92,7 +94,8 @@ Uso:
   batuta plan [-f …] "…"             divide la petición en pasos y los reparte entre IAs
                                      (-y ejecuta sin preguntar · -dry-run solo enseña el plan)
   batuta providers                   CLIs instaladas y modelos disponibles
-  batuta quota                       destinos marcados sin cuota
+  batuta uso [-dias 7]               cuánto has gastado por IA, modelo, tipo y día
+  batuta quota                       cuota de Claude (5 h / semana) y destinos sin cuota
   batuta quota mark destino [5h]     avisar de que una IA está sin cuota
   batuta quota reset [clave]         borrar marca de cuota (todas o una)
   batuta config                      config efectiva y archivos cargados
@@ -617,4 +620,36 @@ func relTo(base, p string) string {
 		return r
 	}
 	return p
+}
+
+func cmdUsage(args []string) int {
+	fs := flag.NewFlagSet("uso", flag.ContinueOnError)
+	days := fs.Int("dias", 7, "")
+	if err := fs.Parse(args); err != nil {
+		fmt.Fprintln(os.Stderr, "uso: batuta uso [-dias N]")
+		return 2
+	}
+	store, err := usage.Open(usage.DefaultDir())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 1
+	}
+	now := time.Now()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	since := today.AddDate(0, 0, -(*days - 1))
+	es, err := store.Entries(since)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 1
+	}
+	var todays []usage.Entry
+	for _, e := range es {
+		if !e.Time.Before(today) {
+			todays = append(todays, e)
+		}
+	}
+	fmt.Println(usage.Report(usage.Summarize(todays, today), "Hoy", nil))
+	fmt.Println()
+	fmt.Println(usage.Report(usage.Summarize(es, since), fmt.Sprintf("Últimos %d días", *days), nil))
+	return 0
 }

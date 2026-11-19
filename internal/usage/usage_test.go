@@ -89,3 +89,34 @@ func TestLimitsStopBeforeRunningOut(t *testing.T) {
 		t.Fatal("no se guardaron los límites")
 	}
 }
+
+func TestSummarizeAndReport(t *testing.T) {
+	now := time.Now()
+	es := []Entry{
+		{Time: now, Target: "claude:opus", Kind: "academic", OK: true, Tokens: 60000},
+		{Time: now, Target: "claude:sonnet", Kind: "write", OK: true, Tokens: 30000},
+		{Time: now, Target: "claude:haiku", Kind: "simple", OK: true, Tokens: 30000},
+		{Time: now, Target: "claude:haiku", Kind: "simple", OK: true, Tokens: 4000, Light: true},
+		{Time: now, Target: "agy:gemini-3.8-flash-low", Kind: "read", OK: true, Tokens: 10000},
+		{Time: now, Target: "agy:gemini-3.8-flash-low", Kind: "read", OK: true, Tokens: 10000},
+		{Time: now, Target: "agy:gemini-3.8-flash-high", Kind: "review", OK: true, Tokens: 12000},
+		{Time: now, Target: "agy:gemini-3.8-flash-high", OK: false},
+	}
+	st := Summarize(es, now.Add(-time.Hour))
+	if st.Total.Calls != 7 || st.ByProvider["claude"].Calls != 4 || st.ByProvider["agy"].Failed != 1 {
+		t.Fatalf("totales mal: %+v", st.Total)
+	}
+	// media de Claude sin ligero = 40.000 → el ligero (4.000) ahorró 36.000
+	if st.LightSaved != 36000 {
+		t.Fatalf("ahorro del modo ligero = %d; quiero 36000", st.LightSaved)
+	}
+	r := Report(st, "Hoy", nil)
+	for _, want := range []string{"7 llamadas", "Claude", "opus 1", "⚡ 1 ligeras", "42 % de las llamadas las hizo Gemini", "36.000 tokens de Claude", "universidad 1"} {
+		if !strings.Contains(r, want) {
+			t.Errorf("el informe debería contener %q:\n%s", want, r)
+		}
+	}
+	if !strings.Contains(Report(Summarize(nil, now), "Hoy", nil), "sin uso") {
+		t.Error("sin datos debería decirlo")
+	}
+}

@@ -532,7 +532,7 @@ func (m model) runCommand(name, arg string) (tea.Model, tea.Cmd) {
 		}
 		return out(renderDecision(d))
 	case "uso":
-		return out(m.usageText())
+		return out(m.usageText() + "\n\n" + m.historyReport())
 	case "cuota":
 		var b strings.Builder
 		b.WriteString(quotaText(m.claudeLimits) + "\n")
@@ -592,6 +592,34 @@ func (m model) usageText() string {
 		fmt.Fprintf(&b, "    %s %s\n", providerStyle(k).Render(pad(k, 32)), thousands(m.byTarget[k]))
 	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+// historyReport: uso de hoy y de los últimos 7 días (de usage.jsonl).
+func (m model) historyReport() string {
+	if m.app.Store == nil {
+		return ""
+	}
+	now := time.Now()
+	since := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).AddDate(0, 0, -6)
+	es, err := m.app.Store.Entries(since)
+	if err != nil {
+		return stErr.Render("  ✗ " + err.Error())
+	}
+	style := func(kind, s string) string {
+		switch kind {
+		case "bold":
+			return stBold.Render(s)
+		case "dim":
+			return stDim.Render(s)
+		case "ok":
+			return stOK.Render(s)
+		case "claude", "agy":
+			return providerStyle(kind).Render(s)
+		}
+		return s
+	}
+	r := usage.Report(usage.Summarize(es, since), "Últimos 7 días", style)
+	return "  " + strings.ReplaceAll(r, "\n", "\n  ")
 }
 
 func modelsText(a *app.App) string {
