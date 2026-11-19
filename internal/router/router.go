@@ -36,6 +36,9 @@ type Input struct {
 	Prompt    string
 	FileBytes int64          // tamaño total de archivos adjuntos
 	Forced    *config.Target // destino forzado por el usuario
+	// Prefer: IA que lleva la conversación. Si el mensaje es un seguimiento
+	// sin tipo claro ("hazlo más corto", "¿y lo otro?"), se sigue con ella.
+	Prefer *config.Target
 }
 
 // Skip es un destino descartado y el motivo.
@@ -86,6 +89,10 @@ func (r *Router) Route(in Input) (Decision, error) {
 		if !slices.Contains(candidates, t) {
 			candidates = append(candidates, t)
 		}
+	}
+	if in.Prefer != nil && IsFollowUp(d) {
+		d.Rule = "seguir conversación"
+		candidates = append([]config.Target{*in.Prefer}, slices.DeleteFunc(candidates, func(t config.Target) bool { return t == *in.Prefer })...)
 	}
 
 	var noQuota []config.Target
@@ -161,4 +168,10 @@ func ParseOverride(prompt string) (*config.Target, string) {
 		return nil, prompt
 	}
 	return &config.Target{Provider: m[1], Model: m[2]}, strings.TrimSpace(rest)
+}
+
+// IsFollowUp: el mensaje no tiene un tipo claro (sin palabras clave), así que
+// probablemente continúa lo anterior y debe seguir con la misma IA.
+func IsFollowUp(d Decision) bool {
+	return len(d.Keywords) == 0 && (d.Kind == KindSimple || d.Kind == KindGeneral)
 }

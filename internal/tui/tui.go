@@ -1,7 +1,7 @@
-// Package tui es la interfaz interactiva de Batuta, al estilo de Claude Code:
-// la conversación se imprime en el historial normal de la terminal (se puede
-// hacer scroll y copiar con el ratón, y queda al salir) y abajo hay una zona
-// fija con el estado, la caja de texto y la ayuda.
+// Package tui es la interfaz interactiva de Batuta, al estilo de Claude Code
+// y agy: la conversación se imprime en el historial normal de la terminal
+// (scroll y copiar con el ratón, y queda al salir) y abajo del todo hay una
+// zona fija con el estado, el menú de comandos y la caja de texto.
 package tui
 
 import (
@@ -19,24 +19,43 @@ import (
 
 	"github.com/Miguelas00/FusionIA/internal/app"
 	"github.com/Miguelas00/FusionIA/internal/config"
+	"github.com/Miguelas00/FusionIA/internal/conversation"
+	"github.com/Miguelas00/FusionIA/internal/provider"
 	"github.com/Miguelas00/FusionIA/internal/router"
 	"github.com/Miguelas00/FusionIA/internal/runner"
+	"github.com/Miguelas00/FusionIA/internal/usage"
 )
 
 // taskTimeout: tiempo máximo por intento dentro de la TUI.
 const taskTimeout = 15 * time.Minute
 
+// Options ajusta cómo arranca la TUI.
+type Options struct {
+	Continue bool // retomar la última conversación de esta carpeta (batuta -c)
+}
+
 // Run arranca la interfaz.
-func Run(a *app.App) error {
+func Run(a *app.App, opts Options) error {
 	style := "dark"
 	if !lipgloss.HasDarkBackground() { // se consulta ANTES de arrancar Bubble Tea
 		style = "light"
 	}
+	convs, err := conversation.OpenStore(usage.DefaultDir())
+	if err != nil {
+		return err
+	}
 	b := &bridge{}
-	m := newModel(a, style, b)
+	m := newModel(a, style, b, convs)
+	if opts.Continue {
+		if list, _ := convs.List(a.WorkDir, 1); len(list) > 0 {
+			if c, err := convs.Load(list[0].ID); err == nil {
+				m.conv, m.lastTarget = c, c.LastTarget()
+			}
+		}
+	}
 	p := tea.NewProgram(m)
 	b.p = p
-	_, err := p.Run()
+	_, err = p.Run()
 	return err
 }
 
@@ -52,8 +71,9 @@ func (b *bridge) send(msg tea.Msg) {
 // --- mensajes ---
 
 type resultMsg struct {
-	res *runner.Result
-	err error
+	task app.Task
+	res  *runner.Result
+	err  error
 }
 
 type fallbackMsg struct{ text string }
@@ -74,7 +94,15 @@ type model struct {
 	md      *glamour.TermRenderer
 	mdWidth int
 
-	forced *config.Target // nil = automático
+	welcomed bool
+	forced   *config.Target // nil = automático
+
+	conv   *conversation.Conversation
+	convs  *conversation.Store
+	recent []conversation.Summary
+
+	sugs   []suggestion
+	sugIdx int
 
 	busy       bool
 	busyTarget string
@@ -84,18 +112,19 @@ type model struct {
 	sessionTokens int
 	byTarget      map[string]int
 	calls         int
+	lastTarget    string
 
 	history []string
 	histIdx int
 }
 
-func newModel(a *app.App, mdStyle string, b *bridge) model {
+func newModel(a *app.App, mdStyle string, b *bridge, convs *conversation.Store) model {
 	ta := textarea.New()
-	ta.Placeholder = "Escribe tu petición… (/ayuda para ver comandos)"
+	ta.Placeholder = "Escribe tu petición…   / comandos · @ elegir IA"
 	ta.Prompt = ""
 	ta.ShowLineNumbers = false
 	ta.CharLimit = 0
-	ta.SetHeight(3)
+	ta.SetHeight(1)
 	ta.FocusedStyle.CursorLine = lipgloss.NewStyle()
 	ta.FocusedStyle.Placeholder = stDim
 	ta.BlurredStyle.Placeholder = stDim
@@ -105,28 +134,12 @@ func newModel(a *app.App, mdStyle string, b *bridge) model {
 	sp := spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(lipgloss.NewStyle().Foreground(colAccent)))
 
 	return model{
-		app: a, bridge: b, input: ta, spin: sp, mdStyle: mdStyle,
-		byTarget: map[string]int{}, width: 80,
+		app: a, bridge: b, input: ta, spin: sp, mdStyle: mdStyle, convs: convs,
+		conv: conversation.New(a.WorkDir), byTarget: map[string]int{}, width: 80,
 	}
 }
 
-func (m model) Init() tea.Cmd {
-	return tea.Batch(textarea.Blink, tea.Println(m.welcome()))
-}
-
-func (m model) welcome() string {
-	var provs []string
-	for _, name := range app.ProviderOrder {
-		if m.app.Router.Installed[name] {
-			provs = append(provs, stOK.Render("✓ ")+providerStyle(name).Render(name))
-		} else {
-			provs = append(provs, stErr.Render("✗ ")+stDim.Render(name))
-		}
-	}
-	return stTitle.Render("♪ Batuta") + "  " + stDim.Render("dirige tus IAs · solo vuestras suscripciones, nunca APIs de pago") + "\n" +
-		"  " + strings.Join(provs, "   ") + "\n" +
-		stDim.Render("  Escribe lo que necesites: Batuta elige la IA y te explica por qué. /ayuda para ver los comandos.") + "\n"
-}
+func (m model) Init() tea.Cmd { return textarea.Blink }
 
 // --- actualización ---
 
@@ -134,7 +147,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
-		m.input.SetWidth(max(20, msg.Width-4))
+		m.input.SetWidth(max(20, msg.Width-6))
+		if !m.welcomed { // la tarjeta se imprime cuando ya sabemos el ancho
+			m.welcomed = true
+			cmds := []tea.Cmd{tea.Println(m.welcome())}
+			if !m.conv.Empty() {
+				cmds = append(cmds, tea.Println(m.transcript()))
+			}
+			return m, tea.Sequence(cmds...)
+		}
 		return m, nil
 
 	case tea.KeyMsg:
@@ -165,6 +186,31 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+	// Menú abierto: las flechas, Tab, Enter y Esc son para el menú.
+	if len(m.sugs) > 0 {
+		switch k.String() {
+		case "up":
+			m.sugIdx = (m.sugIdx - 1 + len(m.sugs)) % len(m.sugs)
+			return m, nil
+		case "down":
+			m.sugIdx = (m.sugIdx + 1) % len(m.sugs)
+			return m, nil
+		case "tab":
+			m.setInput(m.sugs[m.sugIdx].fill)
+			return m, nil
+		case "enter":
+			s := m.sugs[m.sugIdx]
+			m.setInput(s.fill)
+			if !s.run {
+				return m, nil
+			}
+			return m.handleEnter()
+		case "esc":
+			m.setInput("")
+			return m, nil
+		}
+	}
+
 	switch k.String() {
 	case "ctrl+c":
 		if m.busy {
@@ -172,7 +218,7 @@ func (m model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if strings.TrimSpace(m.input.Value()) != "" {
-			m.input.Reset()
+			m.setInput("")
 			return m, nil
 		}
 		return m, tea.Quit
@@ -182,51 +228,83 @@ func (m model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case "up":
-		// Historial solo si la caja está vacía o ya estamos navegándolo.
-		if len(m.history) > 0 && (m.input.Value() == "" || m.histIdx < len(m.history)) && m.input.Line() == 0 {
+		if len(m.history) > 0 && m.input.Line() == 0 && (m.input.Value() == "" || m.histIdx < len(m.history)) {
 			if m.histIdx > 0 {
 				m.histIdx--
 			}
-			m.input.SetValue(m.history[m.histIdx])
+			m.setInput(m.history[m.histIdx])
 			return m, nil
 		}
 	case "down":
 		if m.histIdx < len(m.history) && m.input.Line() == m.input.LineCount()-1 {
 			m.histIdx++
 			if m.histIdx == len(m.history) {
-				m.input.Reset()
+				m.setInput("")
 			} else {
-				m.input.SetValue(m.history[m.histIdx])
+				m.setInput(m.history[m.histIdx])
 			}
 			return m, nil
 		}
 	case "enter":
-		text := strings.TrimSpace(m.input.Value())
-		if text == "" {
-			return m, nil
-		}
-		if m.busy {
-			return m, tea.Println(stDim.Render("  (espera a que termine la tarea actual, o pulsa Esc para cancelarla)"))
-		}
-		m.input.Reset()
-		m.history = append(m.history, text)
-		m.histIdx = len(m.history)
-		if name, arg, ok := parseCommand(text); ok {
-			return m.runCommand(name, arg)
-		}
-		return m.submit(text)
+		return m.handleEnter()
 	}
 	var cmd tea.Cmd
 	m.input, cmd = m.input.Update(k)
+	m.afterInputChange()
 	return m, cmd
 }
 
-// submit decide y lanza una tarea.
+// setInput cambia el texto de la caja y recalcula menú y altura.
+func (m *model) setInput(s string) {
+	m.input.SetValue(s)
+	m.input.CursorEnd()
+	m.afterInputChange()
+}
+
+func (m *model) afterInputChange() {
+	v := m.input.Value()
+	if strings.HasPrefix(v, "/") {
+		if name, _, _ := strings.Cut(v[1:], " "); canonical(strings.ToLower(name)) == "reanudar" && m.convs != nil {
+			m.recent, _ = m.convs.List(m.app.WorkDir, 20)
+		}
+	}
+	prev := len(m.sugs)
+	m.sugs = suggestionsFor(v, m.app.Targets(), m.recent)
+	if len(m.sugs) != prev || m.sugIdx >= len(m.sugs) {
+		m.sugIdx = 0
+	}
+	// La caja crece con el texto (hasta 8 líneas), como en Claude Code.
+	m.input.SetHeight(min(max(m.input.LineCount(), 1), 8))
+}
+
+func (m model) handleEnter() (tea.Model, tea.Cmd) {
+	text := strings.TrimSpace(m.input.Value())
+	if text == "" {
+		return m, nil
+	}
+	if m.busy {
+		return m, tea.Println(stDim.Render("  (espera a que termine la tarea actual, o pulsa Esc para cancelarla)"))
+	}
+	m.setInput("")
+	m.history = append(m.history, text)
+	m.histIdx = len(m.history)
+	if name, arg, ok := parseCommand(text); ok {
+		return m.runCommand(name, arg)
+	}
+	return m.submit(text)
+}
+
+// submit decide y lanza una tarea, con la memoria de la conversación.
 func (m model) submit(text string) (tea.Model, tea.Cmd) {
-	echo := stUser.Render("› ") + text
+	echo := "\n" + stUser.Render("› ") + text
 	task, err := app.Prepare(text, nil, m.forced)
 	if err != nil {
 		return m, tea.Println(m.wrap(echo + "\n" + stErr.Render("  ✗ "+err.Error()) + "\n"))
+	}
+	if last := m.conv.LastTarget(); last != "" {
+		if t, err := config.ParseTarget(last); err == nil {
+			task.Prefer = &t
+		}
 	}
 	d, err := m.app.Decide(task)
 	if err != nil {
@@ -237,15 +315,20 @@ func (m model) submit(text string) (tea.Model, tea.Cmd) {
 	m.busy, m.cancel, m.started = true, cancel, time.Now()
 	m.busyTarget = d.Chain[0].String()
 
-	a, b := m.app, m.bridge
+	a, b, conv := m.app, m.bridge, m.conv
 	run := func() tea.Msg {
 		res, err := a.Run(ctx, task, d, app.RunOptions{
 			Timeout: taskTimeout,
 			OnFallback: func(from config.Target, err error) {
 				b.send(fallbackMsg{text: fmt.Sprintf("%s %s → pruebo el siguiente", from, app.FallbackReason(from, err))})
 			},
+			// Memoria: cada IA continúa su sesión y recibe solo lo que se perdió.
+			Before: func(t config.Target, req *provider.Request) {
+				req.SessionID = conv.SessionFor(t.Provider)
+				req.Prompt = conv.ContextFor(t.Provider) + req.Prompt
+			},
 		})
-		return resultMsg{res: res, err: err}
+		return resultMsg{task: task, res: res, err: err}
 	}
 	return m, tea.Sequence(tea.Println(m.wrap(echo+"\n"+renderDecision(d))), tea.Batch(run, m.spin.Tick))
 }
@@ -268,19 +351,28 @@ func (m model) handleResult(r resultMsg) (tea.Model, tea.Cmd) {
 	m.sessionTokens += tokens
 	m.byTarget[res.Target.String()] += tokens
 	m.calls++
+	m.lastTarget = res.Target.String()
 
-	head := "● " + providerStyle(res.Target.String()).Render(res.Target.String())
+	m.conv.AddExchange(r.task.Prompt, res.Text, res.Target.String(), res.Target.Provider, res.SessionID, tokens)
+	var warn string
+	if m.convs != nil {
+		if err := m.convs.Save(m.conv); err != nil {
+			warn = "\n" + stWarn.Render("  ⚠ no se pudo guardar la conversación: "+err.Error())
+		}
+	}
+
+	head := stDim.Render("● ") + providerStyle(res.Target.String()).Render(res.Target.String())
 	if res.Model != "" && !strings.HasSuffix(res.Target.String(), res.Model) {
 		head += stDim.Render(" (" + res.Model + ")")
 	}
 	meta := stDim.Render(fmt.Sprintf("  %s tokens · %s", thousands(tokens), res.Duration.Round(100*time.Millisecond)))
-	return m, tea.Println(head + "\n" + m.markdown(res.Text) + "\n" + meta + "\n")
+	return m, tea.Println(head + "\n" + m.markdown(res.Text) + "\n" + meta + warn)
 }
 
 // runCommand ejecuta un comando con barra.
 func (m model) runCommand(name, arg string) (tea.Model, tea.Cmd) {
-	echo := stDim.Render("› /"+name) + stDim.Render(" "+arg)
-	out := func(s string) (tea.Model, tea.Cmd) { return m, tea.Println(m.wrap(echo + "\n" + s + "\n")) }
+	echo := "\n" + stDim.Render("› /"+name+" "+arg)
+	out := func(s string) (tea.Model, tea.Cmd) { return m, tea.Println(m.wrap(echo + "\n" + s)) }
 
 	switch canonical(name) {
 	case "ayuda":
@@ -288,7 +380,21 @@ func (m model) runCommand(name, arg string) (tea.Model, tea.Cmd) {
 	case "salir":
 		return m, tea.Quit
 	case "limpiar":
+		m.conv, m.lastTarget = conversation.New(m.app.WorkDir), ""
 		return m, tea.Sequence(tea.ClearScreen, tea.Println(m.welcome()))
+	case "nueva":
+		m.conv, m.lastTarget = conversation.New(m.app.WorkDir), ""
+		return out(stOK.Render("  Conversación nueva. La anterior queda guardada (/reanudar para volver)."))
+	case "reanudar":
+		if arg == "" {
+			return out(stDim.Render("  Escribe /reanudar y elige una conversación del menú."))
+		}
+		c, err := m.convs.Load(arg)
+		if err != nil {
+			return out(stErr.Render("  ✗ no encuentro esa conversación"))
+		}
+		m.conv, m.lastTarget = c, c.LastTarget()
+		return m, tea.Println(m.wrap(echo) + "\n" + m.transcript())
 	case "auto":
 		m.forced = nil
 		return out(stOK.Render("  Modo automático: Batuta elige la IA en cada mensaje."))
@@ -330,10 +436,30 @@ func (m model) runCommand(name, arg string) (tea.Model, tea.Cmd) {
 		return out(strings.TrimRight(b.String(), "\n"))
 	case "modelos":
 		a := m.app
-		return m, tea.Sequence(tea.Println(echo), func() tea.Msg { return modelsMsg{text: modelsText(a) + "\n"} })
+		return m, tea.Sequence(tea.Println(m.wrap(echo)), func() tea.Msg { return modelsMsg{text: modelsText(a)} })
 	default:
-		return out(stErr.Render("  ✗ comando desconocido: /"+name) + stDim.Render("  (escribe /ayuda)"))
+		return out(stErr.Render("  ✗ comando desconocido: /"+name) + stDim.Render("  (escribe / para ver el menú)"))
 	}
+}
+
+// transcript muestra los últimos mensajes de una conversación retomada.
+func (m model) transcript() string {
+	const show = 4
+	var b strings.Builder
+	b.WriteString(stOK.Render(fmt.Sprintf("  Conversación retomada: «%s» (%d mensajes)", truncate(m.conv.Title, 50), len(m.conv.Turns))) + "\n")
+	turns := m.conv.Turns
+	if len(turns) > show {
+		b.WriteString(stDim.Render(fmt.Sprintf("  … %d mensajes anteriores", len(turns)-show)) + "\n")
+		turns = turns[len(turns)-show:]
+	}
+	for _, t := range turns {
+		if t.Role == "user" {
+			b.WriteString("\n" + stUser.Render("› ") + t.Text + "\n")
+		} else {
+			b.WriteString(stDim.Render("● ") + providerStyle(t.Target).Render(t.Target) + "\n" + m.markdown(t.Text) + "\n")
+		}
+	}
+	return strings.TrimRight(b.String(), "\n")
 }
 
 func (m model) usageText() string {
@@ -345,11 +471,11 @@ func (m model) usageText() string {
 		keys = append(keys, k)
 	}
 	sort.Slice(keys, func(i, j int) bool { return m.byTarget[keys[i]] > m.byTarget[keys[j]] })
-	var b strings.Builder
 	calls := "llamadas"
 	if m.calls == 1 {
 		calls = "llamada"
 	}
+	var b strings.Builder
 	fmt.Fprintf(&b, "  %s en %d %s\n", stBold.Render(thousands(m.sessionTokens)+" tokens"), m.calls, calls)
 	for _, k := range keys {
 		fmt.Fprintf(&b, "    %s %s\n", providerStyle(k).Render(pad(k, 32)), thousands(m.byTarget[k]))
@@ -381,64 +507,123 @@ func modelsText(a *app.App) string {
 					note = stDim.Render("  (desactivado)")
 				}
 			}
-			fmt.Fprintf(&b, "    %-32s %s%s\n", id, stDim.Render(mo.Name), note)
+			fmt.Fprintf(&b, "    %s %s%s\n", pad(id, 32), stDim.Render(mo.Name), note)
 		}
 	}
-	b.WriteString(stDim.Render("  Usa /usar <destino> para fijar uno, o @destino al principio de un mensaje."))
+	b.WriteString(stDim.Render("  Escribe /usar o @ para elegir una con el menú."))
 	return b.String()
 }
 
-// --- vista ---
+// --- vista (zona fija de abajo) ---
 
 func (m model) View() string {
-	var status string
+	if !m.welcomed {
+		return ""
+	}
+	w := max(20, m.width)
+	var parts []string
+
+	// 1. Trabajando…
 	if m.busy {
 		target := m.busyTarget
 		if target == "" {
 			target = "siguiente IA"
 		}
-		status = m.spin.View() + " " + providerStyle(target).Render(target) +
-			stDim.Render(fmt.Sprintf(" trabajando… %s · Esc para cancelar", time.Since(m.started).Round(time.Second)))
+		parts = append(parts, " "+m.spin.View()+" "+providerStyle(target).Render(target)+
+			stDim.Render(fmt.Sprintf(" trabajando… %s · Esc para cancelar", time.Since(m.started).Round(time.Second))))
 	}
 
+	// 2. Menú de / y @
+	if len(m.sugs) > 0 {
+		parts = append(parts, m.renderSuggestions(w))
+	}
+
+	// 3. Barra de estado: modo y conversación a la izquierda, IA a la derecha.
+	mode := stBadgeAuto.Render("AUTO")
+	if m.forced != nil {
+		mode = stBadgeManual.Render("MANUAL")
+	}
+	leftInfo := " " + mode + stDim.Render(fmt.Sprintf("  %s · %s tokens", m.convLabel(), thousands(m.sessionTokens)))
+	right := ""
+	switch {
+	case m.forced != nil:
+		right = providerStyle(m.forced.String()).Render("● " + m.forced.String())
+	case m.lastTarget != "":
+		right = stDim.Render("última: ") + providerStyle(m.lastTarget).Render("● "+m.lastTarget)
+	default:
+		right = stDim.Render("♪ batuta elige la IA")
+	}
+	gap := w - lipgloss.Width(leftInfo) - lipgloss.Width(right) - 1
+	if gap < 1 {
+		gap = 1
+	}
+	parts = append(parts, leftInfo+strings.Repeat(" ", gap)+right)
+
+	// 4. Caja de texto, abajo del todo.
 	box := stInput
 	if m.busy {
 		box = stInputB
 	}
-	input := box.Width(max(20, m.width-2)).Render(m.input.View())
-
-	mode := stOK.Render("auto")
-	if m.forced != nil {
-		mode = stManual.Render("manual: ") + providerStyle(m.forced.String()).Render(m.forced.String())
-	}
-	footer := " " + mode + stDim.Render(fmt.Sprintf(" · sesión: %s tokens · Enter enviar · Alt+Enter nueva línea · /ayuda", thousands(m.sessionTokens)))
-
-	parts := []string{}
-	if status != "" {
-		parts = append(parts, status)
-	}
-	parts = append(parts, input, footer)
+	prompt := stUser.Render("›") + " "
+	parts = append(parts, box.Width(w-2).Render(lipgloss.JoinHorizontal(lipgloss.Top, prompt, m.input.View())))
 	return strings.Join(parts, "\n")
+}
+
+func (m model) convLabel() string {
+	n := len(m.conv.Turns) / 2
+	switch n {
+	case 0:
+		return "conversación nueva"
+	case 1:
+		return "1 intercambio"
+	default:
+		return fmt.Sprintf("%d intercambios", n)
+	}
+}
+
+func (m model) renderSuggestions(w int) string {
+	start := 0
+	if m.sugIdx >= maxSuggestions {
+		start = m.sugIdx - maxSuggestions + 1
+	}
+	end := min(len(m.sugs), start+maxSuggestions)
+	labelW := 0
+	for _, s := range m.sugs[start:end] {
+		labelW = max(labelW, lipgloss.Width(s.label))
+	}
+	labelW = min(labelW, 40)
+	var rows []string
+	for i := start; i < end; i++ {
+		s := m.sugs[i]
+		label := pad(truncate(s.label, labelW), labelW)
+		desc := truncate(s.desc, max(10, w-labelW-10))
+		if i == m.sugIdx {
+			rows = append(rows, stSugSel.Render("▸ "+label)+"  "+stDim.Render(desc))
+		} else {
+			rows = append(rows, "  "+stSug.Render(label)+"  "+stDim.Render(desc))
+		}
+	}
+	if len(m.sugs) > end-start {
+		rows = append(rows, stDim.Render(fmt.Sprintf("  … %d más · sigue escribiendo para filtrar", len(m.sugs)-(end-start))))
+	}
+	return stMenu.Width(w - 2).Render(strings.Join(rows, "\n"))
 }
 
 // --- utilidades ---
 
-// wrap ajusta un texto al ancho de la terminal para que nada se corte.
-func (m model) wrap(s string) string {
-	return lipgloss.NewStyle().Width(max(20, m.width-1)).Render(s)
-}
-
 // renderDecision muestra la decisión del router de forma compacta.
 func renderDecision(d router.Decision) string {
 	if d.Forced {
-		return stDim.Render("  ↳ ") + providerStyle(d.Chain[0].String()).Render(d.Chain[0].String()) + stDim.Render(" (elegido por ti)")
+		return stDim.Render("  ↳ ") + providerStyle(d.Chain[0].String()).Render(d.Chain[0].String()) + stDim.Render(" · elegida por ti")
 	}
 	why := router.KindLabel[d.Kind]
 	if len(d.Keywords) > 0 {
 		why += " · por «" + strings.Join(d.Keywords, "», «") + "»"
 	}
-	line := stDim.Render("  ↳ ") + providerStyle(d.Chain[0].String()).Render(d.Chain[0].String()) +
-		stDim.Render("  "+why+" · regla "+d.Rule)
+	if d.Rule == "seguir conversación" {
+		why = "sigue la conversación con la misma IA"
+	}
+	line := stDim.Render("  ↳ ") + providerStyle(d.Chain[0].String()).Render(d.Chain[0].String()) + stDim.Render(" · "+why)
 	if len(d.Chain) > 1 {
 		rest := make([]string, len(d.Chain)-1)
 		for i, t := range d.Chain[1:] {
@@ -451,7 +636,7 @@ func renderDecision(d router.Decision) string {
 
 // markdown renderiza la respuesta con Glamour (cacheado por ancho).
 func (m *model) markdown(s string) string {
-	w := max(40, m.width-4)
+	w := max(40, min(m.width, 110)-4)
 	if m.md == nil || m.mdWidth != w {
 		r, err := glamour.NewTermRenderer(glamour.WithStandardStyle(m.mdStyle), glamour.WithWordWrap(w))
 		if err != nil {
@@ -464,6 +649,19 @@ func (m *model) markdown(s string) string {
 		return s
 	}
 	return strings.Trim(out, "\n")
+}
+
+// wrap ajusta un texto al ancho de la terminal para que nada se corte.
+func (m model) wrap(s string) string {
+	return lipgloss.NewStyle().Width(max(20, m.width-1)).Render(s)
+}
+
+func truncate(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:max(1, n-1)]) + "…"
 }
 
 // thousands formatea 12345 → "12.345".

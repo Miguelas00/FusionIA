@@ -18,7 +18,7 @@ func testApp(t *testing.T) *app.App {
 		t.Fatal(err)
 	}
 	inst := map[string]bool{"claude": true, "agy": true}
-	return &app.App{Cfg: cfg, Router: &router.Router{Cfg: cfg, Installed: inst}}
+	return &app.App{Cfg: cfg, Router: &router.Router{Cfg: cfg, Installed: inst}, WorkDir: t.TempDir()}
 }
 
 func TestParseCommand(t *testing.T) {
@@ -66,12 +66,13 @@ func press(m model, text string) model {
 }
 
 func TestManualAndAutoMode(t *testing.T) {
-	m := newModel(testApp(t), "dark", nil)
+	m := newModel(testApp(t), "dark", nil, nil)
+	m.welcomed = true
 	m = press(m, "/usar agy:gemini-3.8-flash-low")
 	if m.forced == nil || m.forced.String() != "agy:gemini-3.8-flash-low" {
 		t.Fatalf("/usar no fijó el destino: %v", m.forced)
 	}
-	if !strings.Contains(m.View(), "manual") {
+	if !strings.Contains(m.View(), "MANUAL") {
 		t.Error("la barra inferior debería mostrar el modo manual")
 	}
 	m = press(m, "/usar agy:claude-opus-4-6-thinking") // desactivado por defecto
@@ -88,7 +89,7 @@ func TestManualAndAutoMode(t *testing.T) {
 }
 
 func TestEnterWhileBusyKeepsText(t *testing.T) {
-	m := newModel(testApp(t), "dark", nil)
+	m := newModel(testApp(t), "dark", nil, nil)
 	m.busy = true
 	m = press(m, "otra pregunta")
 	if m.input.Value() != "otra pregunta" {
@@ -101,5 +102,62 @@ func TestThousands(t *testing.T) {
 		if got := thousands(in); got != want {
 			t.Errorf("thousands(%d) = %q", in, got)
 		}
+	}
+}
+
+func typeText(m model, s string) model {
+	for _, r := range s {
+		next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m = next.(model)
+	}
+	return m
+}
+
+func TestSlashMenu(t *testing.T) {
+	m := newModel(testApp(t), "dark", nil, nil)
+	m.welcomed = true
+	m = typeText(m, "/")
+	if len(m.sugs) != len(commands) {
+		t.Fatalf("con '/' deberían salir todos los comandos: %d", len(m.sugs))
+	}
+	m = typeText(m, "us")
+	if len(m.sugs) == 0 || m.sugs[0].label != "/usar <ia>" {
+		t.Fatalf("'/us' debería sugerir /usar: %+v", m.sugs)
+	}
+	if !strings.Contains(m.View(), "/usar") {
+		t.Error("el menú debería verse en pantalla")
+	}
+	// Enter en un comando con argumentos: completa y abre el menú de IAs.
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = next.(model)
+	if m.input.Value() != "/usar " || len(m.sugs) == 0 || !strings.Contains(m.sugs[0].label, ":") {
+		t.Fatalf("debería completar '/usar ' y listar IAs: %q %+v", m.input.Value(), m.sugs)
+	}
+	for _, s := range m.sugs {
+		if strings.Contains(s.label, "claude-opus-4-6") {
+			t.Error("no debe ofrecer modelos desactivados")
+		}
+	}
+	// Elegir la segunda con ↓ y Enter: queda en modo manual.
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = next.(model)
+	want := m.sugs[1].label
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = next.(model)
+	if m.forced == nil || m.forced.String() != want {
+		t.Fatalf("debería quedar fijada %s: %v", want, m.forced)
+	}
+}
+
+func TestAtMenuCompletes(t *testing.T) {
+	m := newModel(testApp(t), "dark", nil, nil)
+	m = typeText(m, "@flash-l")
+	if len(m.sugs) != 1 || m.sugs[0].label != "agy:gemini-3.8-flash-low" {
+		t.Fatalf("'@flash-l' debería sugerir flash-low: %+v", m.sugs)
+	}
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m = next.(model)
+	if m.input.Value() != "@agy:gemini-3.8-flash-low " || len(m.sugs) != 0 {
+		t.Fatalf("Tab debería completar y cerrar el menú: %q", m.input.Value())
 	}
 }

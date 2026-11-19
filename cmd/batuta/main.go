@@ -2,6 +2,7 @@
 // ⛔ Regla nº 1: nunca APIs de pago, solo las suscripciones que tenemos.
 //
 //	batuta                               interfaz interactiva (TUI)
+//	batuta -c                            TUI continuando la última conversación
 //	batuta "prompt"                      el router elige la IA y lo ejecuta
 //	batuta "@agy:gemini-3.8-flash-low …" forzar proveedor[:modelo]
 //	batuta -f informe.pdf "resume esto"  adjuntar archivos (la IA los lee)
@@ -38,7 +39,12 @@ func main() {
 	switch sub := firstArg(); sub {
 	case "":
 		stop() // la TUI gestiona Ctrl+C por su cuenta
-		code = cmdTUI()
+		code = cmdTUI(tui.Options{})
+	case "-c", "--continuar", "--continue":
+		stop()
+		code = cmdTUI(tui.Options{Continue: true})
+	case "version", "--version", "-v":
+		fmt.Println("batuta", app.Version)
 	case "providers":
 		code = cmdProviders(ctx)
 	case "quota":
@@ -67,6 +73,7 @@ func usageText(w io.Writer) {
 
 Uso:
   batuta                             interfaz interactiva
+  batuta -c                          interfaz, continuando la última conversación de esta carpeta
   batuta [opciones] "prompt"         el router elige la IA y lo ejecuta
   batuta "@claude:opus prompt"       forzar proveedor[:modelo]
   batuta route [opciones] "prompt"   ver qué IA elegiría (no gasta cuota)
@@ -89,7 +96,7 @@ Opciones:
 `)
 }
 
-func cmdTUI() int {
+func cmdTUI(opts tui.Options) int {
 	st, err := os.Stdin.Stat()
 	if err != nil || st.Mode()&os.ModeCharDevice == 0 {
 		fmt.Fprintln(os.Stderr, "La interfaz necesita una terminal. Para usar Batuta en scripts: batuta \"prompt\"")
@@ -100,7 +107,7 @@ func cmdTUI() int {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1
 	}
-	if err := tui.Run(a); err != nil {
+	if err := tui.Run(a, opts); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1
 	}

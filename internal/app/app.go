@@ -21,6 +21,9 @@ import (
 	"github.com/Miguelas00/FusionIA/internal/usage"
 )
 
+// Version de Batuta.
+const Version = "0.2.0-dev"
+
 // ProviderOrder: orden estable para listar proveedores.
 var ProviderOrder = []string{"claude", "agy"}
 
@@ -79,6 +82,7 @@ type Task struct {
 	FileBytes  int64
 	Dirs       []string // carpetas de los adjuntos
 	ReadOnly   bool
+	Prefer     *config.Target // IA de la conversación en curso (para seguimientos)
 }
 
 // Prepare interpreta @destino y adjuntos. `forced` (de flags o de la TUI)
@@ -117,15 +121,16 @@ func Prepare(prompt string, files []string, forced *config.Target) (Task, error)
 
 // Decide pregunta al router (no gasta cuota).
 func (a *App) Decide(t Task) (router.Decision, error) {
-	return a.Router.Route(router.Input{Prompt: t.Prompt, FileBytes: t.FileBytes, Forced: t.Forced})
+	return a.Router.Route(router.Input{Prompt: t.Prompt, FileBytes: t.FileBytes, Forced: t.Forced, Prefer: t.Prefer})
 }
 
 // Run ejecuta la tarea con fallback.
 func (a *App) Run(ctx context.Context, t Task, d router.Decision, opts RunOptions) (*runner.Result, error) {
-	r := &runner.Runner{Providers: a.Providers, Store: a.Store, Cooldown: a.Cfg.QuotaCooldown, OnFallback: opts.OnFallback}
+	r := &runner.Runner{Providers: a.Providers, Store: a.Store, Cooldown: a.Cfg.QuotaCooldown,
+		OnFallback: opts.OnFallback, Before: opts.Before}
 	return r.Run(ctx, d, provider.Request{
 		Prompt: t.FullPrompt, WorkDir: a.WorkDir, AddDirs: t.Dirs, ReadOnly: t.ReadOnly,
-		Timeout: opts.Timeout, SessionID: opts.SessionID,
+		Timeout: opts.Timeout,
 	})
 }
 
@@ -133,7 +138,7 @@ func (a *App) Run(ctx context.Context, t Task, d router.Decision, opts RunOption
 type RunOptions struct {
 	Timeout    time.Duration // por intento; 0 = sin límite propio
 	OnFallback func(from config.Target, err error)
-	SessionID  string
+	Before     func(t config.Target, req *provider.Request) // ajustes por destino (sesión, contexto)
 }
 
 // FallbackReason explica en español por qué se descartó un destino.
@@ -164,4 +169,29 @@ func (s *simulatedQuota) Run(ctx context.Context, req provider.Request) (*provid
 		}
 	}
 	return s.Provider.Run(ctx, req)
+}
+
+// Targets devuelve los destinos que se pueden usar (instalados y no
+// desactivados), en el orden en que aparecen en la config.
+func (a *App) Targets() []config.Target {
+	var out []config.Target
+	seen := map[string]bool{}
+	add := func(t config.Target) {
+		if seen[t.String()] || !a.Router.Installed[t.Provider] ||
+			slices.Contains(a.Cfg.Disabled, t.String()) || slices.Contains(a.Cfg.Disabled, t.Provider) {
+			return
+		}
+		seen[t.String()] = true
+		out = append(out, t)
+	}
+	for _, r := range a.Cfg.Rules {
+		for _, t := range r.Use {
+			add(t)
+		}
+	}
+	for _, t := range a.Cfg.Default {
+		add(t)
+	}
+	slices.SortStableFunc(out, func(x, y config.Target) int { return strings.Compare(x.String(), y.String()) })
+	return out
 }

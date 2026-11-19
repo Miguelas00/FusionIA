@@ -49,9 +49,13 @@ var stems = map[Kind][]string{
 // falsos positivos: "prácticamente" no es una práctica).
 var exactWords = map[Kind][]string{
 	KindAcademic: {"memoria", "memorias", "practica", "practicas", "tfg", "tfm",
-		"universidad", "uni", "facultad", "asignatura", "enunciado", "rubrica",
-		"profesor", "profesora", "laboratorio", "entregable"},
+		"enunciado", "rubrica", "entregable"},
 }
+
+// academicContext: palabras de universidad que SUMAN pero no bastan solas
+// ("mi asignatura favorita es Redes" no es una práctica que redactar con Opus).
+var academicContext = []string{"universidad", "uni", "facultad", "asignatura",
+	"profesor", "profesora", "laboratorio", "asignaturas", "profe"}
 
 // shortPrompt: por debajo de estas palabras y sin tipo claro → simple.
 const shortPrompt = 12
@@ -76,7 +80,14 @@ func Classify(prompt string) (Kind, []string) {
 		s.n++
 		s.hits = append(s.hits, w)
 	}
+	strongAcademic := false
 	for i, w := range words {
+		if slices.Contains(exactWords[KindAcademic], w) {
+			strongAcademic = true
+		}
+		if slices.Contains(academicContext, w) {
+			hit(KindAcademic, i, w)
+		}
 		for kind, list := range exactWords {
 			if slices.Contains(list, w) {
 				hit(kind, i, w)
@@ -91,8 +102,12 @@ func Classify(prompt string) (Kind, []string) {
 			}
 		}
 	}
-	// Universidad gana si tiene al menos tantas coincidencias como cualquier
-	// otro tipo: "Implementa la práctica 3" → universidad (Opus).
+	// Universidad gana si hay una palabra fuerte (práctica, memoria, TFG…) y
+	// tiene al menos tantas coincidencias como cualquier otro tipo:
+	// "Implementa la práctica 3" → universidad (Opus).
+	if !strongAcademic {
+		delete(scores, KindAcademic) // sin práctica/memoria/TFG… no es tarea de universidad
+	}
 	if a := scores[KindAcademic]; a != nil {
 		top := true
 		for k, s := range scores {

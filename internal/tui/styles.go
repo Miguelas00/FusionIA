@@ -26,6 +26,20 @@ var (
 	stManual = lipgloss.NewStyle().Bold(true).Foreground(colWarn)
 	stInput  = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colAccent).Padding(0, 1)
 	stInputB = stInput.BorderForeground(colDim) // mientras una IA trabaja
+
+	// Barra de estado
+	stBadgeAuto   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FFFFFF")).Background(colOKBg).Padding(0, 1)
+	stBadgeManual = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FFFFFF")).Background(colWarnBg).Padding(0, 1)
+
+	// Menú de / y @
+	stMenu   = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colDim).Padding(0, 1)
+	stSug    = lipgloss.NewStyle().Foreground(colAccent)
+	stSugSel = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FFFFFF")).Background(colAccent)
+)
+
+var (
+	colOKBg   = lipgloss.AdaptiveColor{Light: "#15803D", Dark: "#16A34A"}
+	colWarnBg = lipgloss.AdaptiveColor{Light: "#B45309", Dark: "#D97706"}
 )
 
 // providerStyle colorea el nombre de un destino según su proveedor.

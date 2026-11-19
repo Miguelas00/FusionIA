@@ -19,14 +19,16 @@ type command struct {
 }
 
 var commands = []command{
-	{[]string{"ayuda", "help", "?"}, "", "muestra esta ayuda"},
-	{[]string{"auto"}, "", "modo automático: Batuta elige la IA (por defecto)"},
-	{[]string{"usar", "use", "model", "provider"}, "<proveedor[:modelo]>", "modo manual: fija una IA para los siguientes mensajes"},
+	{[]string{"ayuda", "help", "?"}, "", "muestra la ayuda"},
+	{[]string{"usar", "use", "model", "provider"}, "<ia>", "fija una IA para los siguientes mensajes (modo manual)"},
+	{[]string{"auto"}, "", "vuelve al modo automático: Batuta elige la IA"},
+	{[]string{"nueva", "new"}, "", "empieza una conversación nueva"},
+	{[]string{"reanudar", "resume"}, "<conversación>", "retoma una conversación guardada"},
 	{[]string{"modelos", "models"}, "", "lista las IAs y modelos disponibles"},
 	{[]string{"ruta", "route"}, "<texto>", "qué IA elegiría para ese texto (no gasta cuota)"},
 	{[]string{"uso", "usage"}, "", "tokens gastados en esta sesión por IA"},
 	{[]string{"cuota", "quota"}, "", "IAs marcadas sin cuota"},
-	{[]string{"limpiar", "clear"}, "", "limpia la pantalla"},
+	{[]string{"limpiar", "clear"}, "", "limpia la pantalla y empieza una conversación nueva"},
 	{[]string{"salir", "quit", "exit"}, "", "cierra Batuta"},
 }
 
@@ -40,14 +42,22 @@ func parseCommand(input string) (name, arg string, ok bool) {
 	return strings.ToLower(name), strings.TrimSpace(arg), true
 }
 
-// canonical devuelve el nombre principal de un comando (o "" si no existe).
-func canonical(name string) string {
+// findCommand busca un comando por nombre o alias.
+func findCommand(name string) (command, bool) {
 	for _, c := range commands {
 		for _, n := range c.names {
 			if n == name {
-				return c.names[0]
+				return c, true
 			}
 		}
+	}
+	return command{}, false
+}
+
+// canonical devuelve el nombre principal de un comando (o "" si no existe).
+func canonical(name string) string {
+	if c, ok := findCommand(name); ok {
+		return c.names[0]
 	}
 	return ""
 }
@@ -56,8 +66,9 @@ func helpText() string {
 	var b strings.Builder
 	b.WriteString(stBold.Render("Cómo se usa") + "\n")
 	b.WriteString("  Escribe lo que necesites y pulsa Enter: Batuta elige la mejor IA y te dice por qué.\n")
-	b.WriteString("  " + stUser.Render("@claude:opus …") + " al principio del mensaje fuerza una IA solo para ese mensaje.\n\n")
-	b.WriteString(stBold.Render("Comandos") + "\n")
+	b.WriteString("  La conversación se recuerda: puedes decir \"ahora hazlo más corto\" y sigue con la misma IA.\n")
+	b.WriteString("  " + stUser.Render("@claude:opus …") + " al principio de un mensaje elige la IA solo para ese mensaje.\n\n")
+	b.WriteString(stBold.Render("Comandos") + stDim.Render("  (escribe / para verlos en un menú)") + "\n")
 	for _, c := range commands {
 		name := "/" + c.names[0]
 		if c.args != "" {
@@ -65,13 +76,13 @@ func helpText() string {
 		}
 		alias := ""
 		if len(c.names) > 1 {
-			alias = stDim.Render("  (" + "/" + strings.Join(c.names[1:], ", /") + ")")
+			alias = stDim.Render("  /" + strings.Join(c.names[1:], " /"))
 		}
-		fmt.Fprintf(&b, "  %s %s%s\n", stUser.Render(pad(name, 28)), c.help, alias)
+		fmt.Fprintf(&b, "  %s %s%s\n", stUser.Render(pad(name, 26)), c.help, alias)
 	}
 	b.WriteString("\n" + stBold.Render("Teclas") + "\n")
-	b.WriteString("  Enter enviar · Alt+Enter o Ctrl+J nueva línea · ↑ mensaje anterior\n")
-	b.WriteString("  Esc o Ctrl+C cancelar la tarea en curso · Ctrl+C con la caja vacía salir")
+	b.WriteString("  Enter enviar · Alt+Enter o Ctrl+J nueva línea · ↑↓ menú o mensajes anteriores · Tab completar\n")
+	b.WriteString("  Esc cancelar la tarea o cerrar el menú · Ctrl+C con la caja vacía salir")
 	return b.String()
 }
 
