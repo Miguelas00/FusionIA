@@ -19,6 +19,7 @@ const maxOutput = 32 << 20
 func Exec(ctx context.Context, dir string, stdin string, name string, args ...string) (stdout []byte, err error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
+	cmd.Env = SafeEnv() // REGLA Nº 1: nunca pasar claves de API de pago a las CLIs
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}
@@ -38,6 +39,9 @@ func Exec(ctx context.Context, dir string, stdin string, name string, args ...st
 		msg := strings.TrimSpace(errb.String())
 		if msg == "" {
 			msg = strings.TrimSpace(out.String())
+		}
+		if IsAuthMessage(msg) {
+			return out.Bytes(), fmt.Errorf("%s: %w (abre `%s` en una terminal e inicia sesión)", name, ErrAuth, name)
 		}
 		return out.Bytes(), fmt.Errorf("%s falló: %v: %s", name, runErr, truncate(msg, 500))
 	}
@@ -69,4 +73,15 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return s[:n] + "…"
+}
+
+// IsAuthMessage detecta mensajes de "inicia sesión" de las CLIs.
+func IsAuthMessage(s string) bool {
+	s = strings.ToLower(s)
+	for _, k := range []string{"authentication required", "please log in", "please login", "not logged in", "run /login", "oauth2/auth"} {
+		if strings.Contains(s, k) {
+			return true
+		}
+	}
+	return false
 }

@@ -1,5 +1,7 @@
 # Plan de ataque — Batuta (antes FusionIA)
 
+**⛔ REGLA Nº 1: NUNCA usar APIs de pago.** Solo las suscripciones que tenemos, vía sus CLIs oficiales. Ver CONTEXT_IA.md.
+
 ## Contexto
 Orquestador de terminal en Go que combina IAs por suscripción (`claude`, `agy`, más en el futuro)
 para ahorrar tokens y usar lo mejor de cada una, automático por defecto y controlable a mano.
@@ -75,7 +77,7 @@ Objetivo: una petición compleja se divide en pasos repartidos entre IAs.
 **Demo**: mismo flujo antes/después con comparación de tokens.
 
 ## Fase 5 — Más IAs y distribución
-1. Adaptadores: Gemini CLI, Codex CLI (ChatGPT), Ollama (local, gratis).
+1. Adaptadores **solo con suscripciones o gratis/locales**: Gemini CLI (cuenta Google), Codex CLI (suscripción ChatGPT), Ollama (local, gratis). Cada adaptador nuevo debe pasar el bloqueo de APIs de pago.
 2. Explorar `agy acp` (Agent Client Protocol) para sesiones persistentes sin relanzar procesos.
 3. Releases con GoReleaser (binarios Linux/macOS/Windows) + script de instalación.
 **Demo**: router usando 3+ IAs.

@@ -52,6 +52,9 @@ func (a *Agy) Run(ctx context.Context, req provider.Request) (*provider.Response
 	if req.ReadOnly {
 		args = append(args, "--mode", "plan")
 	}
+	for _, d := range req.AddDirs {
+		args = append(args, "--add-dir", d)
+	}
 
 	start := time.Now()
 	out, err := provider.Exec(ctx, req.WorkDir, "", bin, args...)

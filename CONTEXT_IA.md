@@ -8,6 +8,26 @@
 
 ---
 
+## ⛔ REGLA Nº 1 — NUNCA APIs DE PAGO
+
+Batuta usa **única y exclusivamente las suscripciones que ya tenemos** (Claude Pro,
+Antigravity/Google) a través de sus CLIs oficiales. **Prohibido**: claves de API,
+SDKs de pago, Bedrock/Vertex, proveedores que cobren por token, o cualquier cosa
+que pueda generar un cargo. Si una tarea no se puede hacer con lo que tenemos,
+no se hace (o se usa otra IA de las que tenemos).
+
+Cómo lo garantiza el código (`internal/provider/nopaid.go`):
+- A las CLIs **nunca** les llega ninguna variable de API (`ANTHROPIC_API_KEY`,
+  `GEMINI_API_KEY`, `*_API_KEY`, Bedrock, Vertex…): se eliminan del entorno.
+  Comprobado: `claude` con una clave en el entorno pasa a `authMethod: api_key` (pago);
+  a través de Batuta sigue en `claude.ai` (suscripción).
+- Antes de usar `claude` se verifica `claude auth status` → solo se permite
+  `authMethod: claude.ai` + suscripción. Si no, se bloquea (`ErrPaidAPI`).
+- `agy` no tiene comando de estado; la protección es quitar `GEMINI_API_KEY` /
+  `GOOGLE_API_KEY` del entorno (su modo "API key" depende de ellas).
+
+---
+
 ## 1. Qué es Batuta
 
 Un orquestador de terminal (estilo Claude Code / agy) que **combina varias IAs
@@ -22,11 +42,10 @@ ejecuta subtareas → otra revisa.
    usuario puede forzar IA/modelo, aprobar el plan o cambiar reglas.
 4. **Extensible**: añadir una IA nueva = escribir un adaptador, nada más.
 
-**Regla de oro legal (términos de servicio)**: Batuta **solo ejecuta las CLIs
+**Regla legal (términos de servicio)**: Batuta **solo ejecuta las CLIs
 oficiales** (`claude`, `agy`, …) en la máquina del usuario y con su propia sesión.
 **Nunca** extraer tokens OAuth, llamar a endpoints internos, hacer de proxy,
 compartir cuentas ni ofrecerlo como servicio en la nube con suscripciones ajenas.
-Si algún día es SaaS → API keys.
 
 ---
 
@@ -42,6 +61,11 @@ Si algún día es SaaS → API keys.
 | Integración con IAs | Ejecutar CLIs oficiales en modo no interactivo con salida JSON | Cumple ToS, no depende de APIs, parseo fiable. |
 | Proveedores iniciales | `claude` (Claude Code) y `agy` (Antigravity) | Son las suscripciones que tenemos. Gemini CLI no se usa por ahora. |
 | Unidad de routing | **(proveedor, modelo)** | `agy` también da Claude Sonnet/Opus con la cuota de Google → si se agota Claude Code, se puede seguir con Claude vía agy. |
+| Estrategia de reparto | **Universidad (prácticas, memorias, TFG) y planificar → Opus**; **programar y redactar → Sonnet**; **todo lo demás → Gemini Flash**; plan B de Claude = Gemini | Flash tiene cuota de sobra y menos coste fijo por llamada; Claude Pro es justo y su cuota es de toda la cuenta. Claude/GPT-OSS de agy no tienen cuota en nuestro plan → desactivados por defecto. |
+| Router v1 | **Reglas por palabras clave + tamaño de entrada**, sin llamar a ninguna IA para decidir | Decidir no gasta cuota y es predecible. Las reglas viven en YAML y el usuario las cambia. |
+| Estado de cuotas y uso | **Global** en `~/.local/state/batuta/` (`quota.json`, `usage.jsonl`), no por proyecto | Las cuotas son de la cuenta, no del proyecto. `BATUTA_STATE_DIR` lo cambia (tests/demos). |
+| Cuota de Claude | Por **cuenta** (si se agota, todos sus modelos); en agy, por **modelo** | Así funciona cada suscripción. Configurable en `internal/usage` (`accountWide`). |
+| Errores y fallback | Cuota agotada / sin sesión / no instalada → **siguiente IA**. Cualquier otro error → para | No gastar cuota de otra IA repitiendo un fallo que no es de cuota. Si el usuario fuerza una IA, nunca se cambia. |
 | Seguridad de ejecución | Nunca `sh -c`; argumentos directos; límite de salida; timeouts; sin `--dangerously-skip-permissions` por defecto | Evitar inyección de comandos y procesos descontrolados. |
 
 ---
@@ -78,18 +102,22 @@ Usuario (TUI / CLI)
 ## 4. Estructura del repo
 
 ```
-cmd/batuta/main.go              punto de entrada (de momento modo -p y `providers`)
-internal/provider/provider.go   interfaz Provider + tipos Request/Response/Usage
-internal/provider/exec.go       ejecución segura de CLIs (sin shell, límites)
+cmd/batuta/main.go              CLI: prompt, route, providers, quota, config
+internal/provider/provider.go   interfaz Provider + tipos + errores (ErrQuota, ErrAuth, ErrNotInstalled)
+internal/provider/exec.go       ejecución segura de CLIs (sin shell, límites, detección de "inicia sesión")
 internal/provider/claude/       adaptador Claude Code
 internal/provider/agy/          adaptador Antigravity
-internal/provider/parse_test.go tests de parseo con salidas reales
+internal/config/                config YAML (defaults.yaml embebido + global + proyecto)
+internal/router/                clasificador de tareas, reglas, @override, explicación
+internal/runner/                ejecuta la cadena con fallback y registra uso
+internal/usage/                 usage.jsonl + quota.json (estado global)
+demos/fase-N.sh / .tape         demo reproducible de cada fase (vhs → GIF)
+PLAN.md                         plan de ataque por fases
 CONTEXT_IA.md                   ESTE archivo
 CLAUDE.md / AGENTS.md           apuntan aquí para que Claude Code y agy lo lean solos
 ```
 
-Previsto: `internal/router/`, `internal/orchestrator/`, `internal/config/`,
-`internal/store/` (caché, uso, .batuta/), `internal/tui/`.
+Previsto: `internal/tui/` (fase 2), `internal/orchestrator/` y `internal/workspace/` (fase 3), `internal/cache/` (fase 4).
 
 ---
 
@@ -116,15 +144,18 @@ Previsto: `internal/router/`, `internal/orchestrator/`, `internal/config/`,
 ### Fase 0 — Base ✅
 - [x] Repo, Go con mise, estructura, CONTEXT_IA.md
 
-### Fase 1 — MVP de adaptadores (en curso)
-- [x] Interfaz `Provider` + tipos normalizados
-- [x] Adaptador `claude` y adaptador `agy` (probados con llamadas reales)
-- [x] `batuta providers` y `batuta -p "..." -provider X -model Y`
-- [ ] Config (`~/.config/batuta/config.yaml` + `.batuta/config.yaml` del proyecto)
-- [ ] Router v1 por reglas (tamaño de entrada, tipo de tarea, preferencias) + explicación
-- [ ] Sintaxis `@proveedor[:modelo]` para forzar
-- [ ] Fallback automático ante `ErrQuota`
-- [ ] Registro de uso por proveedor/modelo en `.batuta/usage.jsonl`
+### Fase 1 — Núcleo: config, router y control manual ✅ (pendiente de visto bueno, PR `fase-1-router`)
+- [x] Interfaz `Provider` + adaptadores `claude` y `agy`
+- [x] Config (`~/.config/batuta/config.yaml` + `.batuta/config.yaml`), `batuta config [init]`
+- [x] Router v1 por reglas (tipo de tarea + tamaño de entrada) con explicación
+- [x] `@proveedor[:modelo]` y `-provider/-model` para forzar
+- [x] Fallback automático (cuota / sin sesión / no instalada) + memoria de cuota (`batuta quota`)
+- [x] Registro de uso en `usage.jsonl`
+- [x] Adjuntos `-f` (la IA los lee del disco; cuentan para el tamaño de entrada)
+- [x] `batuta route` / `-dry-run` (decidir sin gastar)
+- [x] **Bloqueo de APIs de pago** (entorno limpio + verificación de suscripción de Claude)
+- [x] `batuta quota mark <destino> [5h]` para avisar a mano de que una IA está sin cuota
+- [ ] GIF de la demo (falta instalar `vhs` + `ttyd`; el script `demos/fase-1.sh` ya funciona)
 
 ### Fase 2 — TUI estilo Claude Code
 - [ ] Bubble Tea: input, historial, render markdown (Glamour), spinner por IA
@@ -151,10 +182,20 @@ Previsto: `internal/router/`, `internal/orchestrator/`, `internal/config/`,
 
 ## 7. Estado actual y siguiente paso
 
-**Estado**: Fase 1 a medias. Adaptadores funcionando y testeados. Sin router ni TUI.
+**Estado**: Fase 1 terminada en la rama `fase-1-router`, con PR abierto **esperando el visto bueno**.
+No empezar la fase 2 (TUI) hasta que se apruebe y se haga merge.
 
-**Siguiente paso recomendado**: `internal/config` + `internal/router` (reglas v1)
-y conectar `batuta -p` al router cuando no se pase `-provider`.
+**Siguiente paso**: tras el visto bueno, fase 2 (TUI con Bubble Tea) según PLAN.md.
+
+**Pendientes conocidos**
+- La sesión de `agy` puede caducar: Batuta lo detecta (`ErrAuth`) y pasa a otra IA; hay que volver a abrir `agy` para iniciar sesión.
+- Los textos de cuota agotada de cada CLI son una suposición (`usage limit`, `rate limit`, `quota`…): ajustar cuando veamos uno real.
+- Coste fijo observado por llamada: claude ~20–25k tokens, agy ~10–22k.
+- En agy la cuota se agota **por modelo** (verificado: sin cuota en un modelo, `gemini-3.8-flash-low` seguía funcionando).
+- Límites de agy: ventana de **5 horas** + límite **semanal**, por familia de modelo. La app muestra el % restante
+  (2026-11-19: Gemini Flash ~99 % libre; Claude y Opus de agy agotados). Idea fase 4: leer ese % automáticamente.
+- `disabled` acepta proveedores enteros o modelos concretos; `enabled` los reactiva desde la config personal.
+  Claude, Opus y GPT-OSS de agy vienen desactivados por defecto (sin cuota en nuestro plan).
 
 ---
 
@@ -165,7 +206,10 @@ mise install                    # instala Go fijado en mise.toml
 go test ./...                   # tests
 go build -o bin/batuta ./cmd/batuta
 ./bin/batuta providers          # comprueba CLIs y modelos
-./bin/batuta -p "hola" -provider agy -model gemini-3.8-flash-low
+./bin/batuta route "Planifica X" # qué IA elegiría (no gasta cuota)
+./bin/batuta "Resume esto" -f doc.md
+./bin/batuta "@agy:gemini-3.8-flash-low hola"
+./demos/fase-1.sh               # demo completa de la fase 1
 ```
 
 Requisitos: tener `claude` y/o `agy` instalados **y con sesión iniciada**.
@@ -181,6 +225,18 @@ Requisitos: tener `claude` y/o `agy` instalados **y con sesión iniciada**.
 
 ## 9. Bitácora
 
+- **2026-11-19** — Nuevos tipos de tarea: **universidad** (memoria, práctica, TFG… → claude:opus, gana a los demás
+  tipos y a "entrada-enorme") y **redactar** (email, informe, documento… → claude:sonnet). Palabras de universidad
+  con coincidencia exacta para evitar falsos positivos ("prácticamente", "fuga de memoria").
+- **2026-11-19** — Nuevo reparto optimizado: Gemini Flash (low/medium/high según tarea) para todo salvo
+  planificar (claude:opus) y programar (claude:sonnet); Claude/GPT-OSS de agy desactivados; `enabled` para reactivar.
+- **2026-11-19** — `disabled` acepta modelos concretos. Claude/Opus de agy desactivados en la config de Pablo.
+- **2026-11-19** — Añadida la **REGLA Nº 1: nunca APIs de pago**, con bloqueo en código y
+  verificación de suscripción. Añadido `batuta quota mark`.
+- **2026-11-19** — **Fase 1 terminada** (rama `fase-1-router`, PR pendiente de visto bueno):
+  config YAML, router por reglas con explicación, `@override`, fallback por cuota/sesión,
+  memoria de cuotas, registro de uso, adjuntos, `route`/`quota`/`config`. Tests de tabla en
+  todo. Probado con llamadas reales y fallback simulado (`BATUTA_SIMULATE_QUOTA`).
 - **2026-11-19** — Elegido el nombre **Batuta**, aprobado el plan de ataque (PLAN.md)
   y la forma de trabajar (PR por fase + visto bueno).
 - **2026-11-19** — Definida la idea, arquitectura y decisiones (Go, Bubble Tea,

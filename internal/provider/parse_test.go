@@ -56,3 +56,31 @@ func TestAgyParseModels(t *testing.T) {
 		t.Fatalf("modelos inesperados: %+v", m)
 	}
 }
+
+func TestIsAuthMessage(t *testing.T) {
+	if !provider.IsAuthMessage("Authentication required. Please visit the URL to log in") {
+		t.Error("debería detectar el mensaje de agy")
+	}
+	if provider.IsAuthMessage("rate limit exceeded") {
+		t.Error("no es un mensaje de sesión")
+	}
+}
+
+func TestClaudeAuthStatus(t *testing.T) {
+	ok := []byte(`{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","subscriptionType":"pro"}`)
+	if err := claude.ParseAuthStatus(ok); err != nil {
+		t.Fatalf("suscripción válida rechazada: %v", err)
+	}
+	for _, bad := range []string{
+		`{"loggedIn":true,"authMethod":"api_key","apiProvider":"firstParty"}`,
+		`{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"bedrock","subscriptionType":"pro"}`,
+		`{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty"}`,
+	} {
+		if err := claude.ParseAuthStatus([]byte(bad)); !errors.Is(err, provider.ErrPaidAPI) {
+			t.Errorf("debería bloquear %s; obtuve %v", bad, err)
+		}
+	}
+	if err := claude.ParseAuthStatus([]byte(`{"loggedIn":false}`)); !errors.Is(err, provider.ErrAuth) {
+		t.Errorf("sin sesión debería ser ErrAuth: %v", err)
+	}
+}

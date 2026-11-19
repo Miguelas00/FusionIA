@@ -1,0 +1,75 @@
+# Configuración por defecto de Batuta.
+#
+# Copia lo que quieras cambiar a:
+#   ~/.config/batuta/config.yaml   (global)
+#   .batuta/config.yaml            (solo en un proyecto)
+# El archivo más específico gana. Las reglas de tus archivos se evalúan
+# ANTES que estas.
+#
+# ⛔ Solo suscripciones que tenemos. NUNCA APIs de pago.
+#
+# ESTRATEGIA DE AHORRO (2026-11-19):
+#   - Gemini Flash (vía agy) tiene cuota de sobra → hace TODO lo que no sea
+#     universidad, planificar, programar o redactar. Además cuesta menos por llamada (~10k tokens
+#     fijos frente a ~20k de Claude Code).
+#   - Claude Pro tiene cuota justa → para universidad y planificar (opus),
+#     programar y redactar (sonnet).
+#   - En Claude la cuota es de TODA la cuenta: si opus se agota, sonnet y
+#     haiku también. Por eso el plan B de Claude es siempre Gemini, no otro Claude.
+#   - Claude y GPT-OSS dentro de agy NO tienen cuota con nuestro plan →
+#     no se usan (ver "disabled").
+#
+# Destinos: "proveedor" o "proveedor:modelo"
+#   claude:opus | claude:sonnet | claude:haiku
+#   agy:gemini-3.8-flash-high   (el mejor Flash: revisar, entradas enormes)
+#   agy:gemini-3.8-flash-medium (leer, resumir, uso general)
+#   agy:gemini-3.8-flash-low    (preguntas cortas, traducir, formatear)
+
+# Cadena si ninguna regla encaja (tareas "generales"): Gemini primero.
+default: [agy:gemini-3.8-flash-medium, claude:sonnet]
+
+# Tiempo que un destino se considera "sin cuota" tras un error de límite.
+quota_cooldown: 1h
+
+# Lo que no se usa nunca: proveedores enteros o modelos concretos.
+# Para reactivar algo en tu config:  enabled: [agy:claude-sonnet-4-6]
+disabled:
+  - agy:claude-sonnet-4-6        # sin cuota en nuestro plan de agy
+  - agy:claude-opus-4-6-thinking # sin cuota en nuestro plan de agy
+  - agy:gpt-oss-120b-medium      # sin cuota en nuestro plan de agy
+
+# Reglas en orden: la primera que encaja da la cadena de destinos.
+# Tipos de tarea: academic (universidad), write (redactar), read (leer/resumir),
+#                 plan, code, review, simple, general
+rules:
+  - name: universidad         # prácticas, memorias, TFG: Opus explica y redacta muy bien
+    when: {kind: [academic]}  # (va antes que entrada-enorme: la calidad manda aquí)
+    use: [claude:opus, agy:gemini-3.8-flash-high]
+
+  - name: entrada-enorme      # documentos/repos grandes: contexto enorme y cuota de sobra
+    when: {min_input_tokens: 150000}
+    use: [agy:gemini-3.8-flash-high, claude:sonnet]
+
+  - name: tarea-simple        # lo más barato posible
+    when: {kind: [simple]}
+    use: [agy:gemini-3.8-flash-low, agy:gemini-3.8-flash-medium, claude:haiku]
+
+  - name: leer-resumir
+    when: {kind: [read]}
+    use: [agy:gemini-3.8-flash-medium, agy:gemini-3.8-flash-high, claude:haiku]
+
+  - name: revisar
+    when: {kind: [review]}
+    use: [agy:gemini-3.8-flash-high, claude:sonnet]
+
+  - name: redactar            # emails, informes, documentos: Sonnet escribe muy bien y gasta menos que Opus
+    when: {kind: [write]}
+    use: [claude:sonnet, agy:gemini-3.8-flash-high]
+
+  - name: planificar          # donde más rinde Claude: pocas llamadas, mucho valor
+    when: {kind: [plan]}
+    use: [claude:opus, agy:gemini-3.8-flash-high]
+
+  - name: programar
+    when: {kind: [code]}
+    use: [claude:sonnet, agy:gemini-3.8-flash-high]
