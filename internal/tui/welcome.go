@@ -60,6 +60,9 @@ func (m model) welcome() string {
 	}
 	left.WriteString(stDim.Render(pad("Modo", 14)) + mode + "\n")
 	left.WriteString(stDim.Render(pad("Carpeta", 14)) + prettyDir(m.app.WorkDir) + "\n")
+	if q := m.quotaBadge(); q != "" {
+		left.WriteString(stDim.Render(pad("Cuota", 14)) + q + "\n")
+	}
 	conv := stDim.Render("nueva")
 	if m.conv != nil && !m.conv.Empty() {
 		conv = "«" + truncate(m.conv.Title, 40) + "»" + stDim.Render(fmt.Sprintf(" · %d mensajes", len(m.conv.Turns)))

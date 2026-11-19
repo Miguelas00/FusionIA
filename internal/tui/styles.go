@@ -37,6 +37,8 @@ var (
 
 	stAttach = lipgloss.NewStyle().Foreground(colAccent)
 
+	stLight = lipgloss.NewStyle().Foreground(colOK)
+
 	// Panel del plan
 	stPlan = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colAccent).Padding(0, 1)
 

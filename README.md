@@ -6,7 +6,7 @@ Orquestador de terminal que dirige varias IAs (Claude Code, Antigravity y más)
 **usando tus suscripciones**, no APIs: cada tarea va a la IA que mejor y más
 barato la hace, de forma automática, y siempre puedes forzar la elección.
 
-> Estado: fase 3 (orquestación: trabajos de varios pasos entre varias IAs). Ver [PLAN.md](PLAN.md) y [CONTEXT_IA.md](CONTEXT_IA.md).
+> Estado: fase 4 (ahorro: modo ligero, cuota real de Claude, caché, estadísticas y avisos de gasto). Ver [PLAN.md](PLAN.md) y [CONTEXT_IA.md](CONTEXT_IA.md).
 
 ![Demo de Batuta](demos/fase-2.gif)
 
@@ -37,6 +37,16 @@ En la interfaz: `/flujo memoria …` o `/plan …`, revisas el plan (←→ camb
 Puedes crear tus propios flujos: ver [docs/flujos.md](docs/flujos.md).
 
 ![Demo de la fase 3](demos/fase-3.gif)
+
+### Ahorro (fase 4)
+```bash
+./bin/batuta uso          # cuánto has gastado por IA, modelo, tipo y día
+./bin/batuta quota        # cuota de Claude: límite de 5 h y semanal, y cuándo se renuevan
+```
+- ⚡ **Modo ligero**: las tareas de solo texto van sin herramientas (Claude: ~34k → ~4k tokens por llamada).
+- Batuta **deja de usar Claude al 95 %** de cualquiera de sus límites y pasa a Gemini.
+- ♻ **Caché**: relanzar un plan reutiliza los pasos ya hechos.
+- ⚠ Si una tarea de Claude va a gastar mucho, **pregunta antes** (o te deja hacerla con Gemini).
 
 Las reglas se cambian con `batuta config init` (crea `~/.config/batuta/config.yaml`)
 o con `.batuta/config.yaml` dentro de un proyecto.

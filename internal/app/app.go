@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Miguelas00/FusionIA/internal/cache"
 	"github.com/Miguelas00/FusionIA/internal/config"
 	"github.com/Miguelas00/FusionIA/internal/provider"
 	"github.com/Miguelas00/FusionIA/internal/provider/agy"
@@ -34,6 +35,7 @@ type App struct {
 	Store     *usage.Store
 	Router    *router.Router
 	WorkDir   string
+	Cache     *cache.Cache // nil = sin caché
 }
 
 // Registry crea los adaptadores. Con BATUTA_SIMULATE_QUOTA="claude,agy:x"
@@ -63,13 +65,20 @@ func New(ctx context.Context) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	if cfg.StopAt > 0 {
+		store.StopAt = cfg.StopAt / 100
+	}
+	cc, err := cache.Open(usage.DefaultDir(), cfg.CacheTTL())
+	if err != nil {
+		return nil, err
+	}
 	ps := Registry()
 	installed := map[string]bool{}
 	for name, p := range ps {
 		installed[name] = p.Available(ctx) == nil // incluye el bloqueo de APIs de pago
 	}
 	return &App{
-		Providers: ps, Cfg: cfg, Store: store, WorkDir: wd,
+		Providers: ps, Cfg: cfg, Store: store, WorkDir: wd, Cache: cc,
 		Router: &router.Router{Cfg: cfg, Quota: store, Installed: installed},
 	}, nil
 }
@@ -87,6 +96,8 @@ type Task struct {
 	AllowEdits bool           // la IA puede editar archivos sin preguntar (pasos aprobados)
 	JSONSchema string         // la respuesta debe cumplir este esquema
 	WorkDir    string         // carpeta de trabajo (vacío = la del proyecto)
+	Light      bool           // modo ligero: solo texto, sin herramientas (ver provider.Request.Light)
+	Cacheable  bool           // se puede reutilizar una respuesta idéntica (pasos de planes)
 }
 
 // Prepare interpreta @destino y adjuntos. `forced` (de flags o de la TUI)
@@ -135,7 +146,7 @@ func (a *App) Decide(t Task) (router.Decision, error) {
 // Run ejecuta la tarea con fallback.
 func (a *App) Run(ctx context.Context, t Task, d router.Decision, opts RunOptions) (*runner.Result, error) {
 	r := &runner.Runner{Providers: a.Providers, Store: a.Store, Cooldown: a.Cfg.QuotaCooldown,
-		OnFallback: opts.OnFallback, Before: opts.Before, OnEvent: opts.OnEvent}
+		OnFallback: opts.OnFallback, Before: opts.Before, OnEvent: opts.OnEvent, Cache: a.Cache}
 	wd := a.WorkDir
 	if t.WorkDir != "" {
 		wd = t.WorkDir
@@ -143,6 +154,8 @@ func (a *App) Run(ctx context.Context, t Task, d router.Decision, opts RunOption
 	return r.Run(ctx, d, provider.Request{
 		Prompt: t.FullPrompt, WorkDir: wd, AddDirs: t.Dirs, ReadOnly: t.ReadOnly,
 		AllowEdits: t.AllowEdits, JSONSchema: t.JSONSchema, Timeout: opts.Timeout,
+		Light:     t.Light && a.Cfg.LightModeOn(),
+		Cacheable: t.Cacheable, Files: t.Files,
 	})
 }
 
@@ -220,4 +233,15 @@ func (a *App) Targets() []config.Target {
 	}
 	slices.SortStableFunc(out, func(x, y config.Target) int { return strings.Compare(x.String(), y.String()) })
 	return out
+}
+
+// LightForChat: un mensaje del chat va en modo ligero si es claramente solo
+// texto (traducir, formatear, redactar un email…) y no lleva adjuntos.
+// Si hay dudas, NO: mejor gastar un poco más que responder sin poder mirar
+// los archivos del proyecto.
+func LightForChat(d router.Decision, t Task) bool {
+	if len(t.Files) > 0 || t.AllowEdits || len(d.Keywords) == 0 {
+		return false
+	}
+	return d.Kind == router.KindSimple || d.Kind == router.KindWrite
 }

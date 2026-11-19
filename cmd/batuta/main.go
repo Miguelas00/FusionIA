@@ -57,6 +57,8 @@ func main() {
 		code = cmdConfig(os.Args[2:])
 	case "route":
 		code = cmdRun(ctx, os.Args[2:], true)
+	case "uso", "usage":
+		code = cmdUsage(os.Args[2:])
 	case "flujos", "flows":
 		code = cmdFlows()
 	case "flujo", "flow":
@@ -90,9 +92,10 @@ Uso:
   batuta flujos                      lista los flujos (memoria, investigar, programar…)
   batuta flujo <nombre> [-f …] "…"   ejecuta un flujo de varios pasos (pide confirmación)
   batuta plan [-f …] "…"             divide la petición en pasos y los reparte entre IAs
-                                     (-y ejecuta sin preguntar · -dry-run solo enseña el plan)
+                                     (-y sin preguntar · -dry-run solo el plan · -sin-cache rehacer todo)
   batuta providers                   CLIs instaladas y modelos disponibles
-  batuta quota                       destinos marcados sin cuota
+  batuta uso [-dias 7]               cuánto has gastado por IA, modelo, tipo y día
+  batuta quota                       cuota de Claude (5 h / semana) y destinos sin cuota
   batuta quota mark destino [5h]     avisar de que una IA está sin cuota
   batuta quota reset [clave]         borrar marca de cuota (todas o una)
   batuta config                      config efectiva y archivos cargados
@@ -198,6 +201,15 @@ func cmdRun(ctx context.Context, args []string, dryRun bool) int {
 		return 1
 	}
 
+	task.Light = app.LightForChat(d, task) && a.Cfg.LightModeOn()
+	if task.Light && !dryRun {
+		// Sin conversación que continuar: carpeta vacía (no carga el CLAUDE.md
+		// del proyecto). Con Claude, ~4k tokens en vez de ~14k.
+		if empty, err := os.MkdirTemp("", "batuta-ligero-"); err == nil {
+			defer os.RemoveAll(empty)
+			task.WorkDir = empty
+		}
+	}
 	if dryRun {
 		if *asJSON {
 			printJSON(map[string]any{"decision": decisionJSON(d)})
@@ -206,8 +218,25 @@ func cmdRun(ctx context.Context, args []string, dryRun bool) int {
 		}
 		return 0
 	}
+	if t0 := d.Chain[0]; usage.IsClaude(t0) && a.Cfg.WarnAt() > 0 {
+		if est := a.Store.EstimateTask(t0, task.Light, d.InputTokens); est >= a.Cfg.WarnAt() {
+			fmt.Fprintln(os.Stderr, yellow(fmt.Sprintf("⚠ Tarea cara: %s gastará unos %s tokens de tu cuota de Claude.", t0, usage.Thousands(est))))
+			if st, _ := os.Stdin.Stat(); st != nil && st.Mode()&os.ModeCharDevice != 0 {
+				fmt.Fprint(os.Stderr, "¿Seguir? [s/N] ")
+				line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+				if l := strings.ToLower(strings.TrimSpace(line)); l != "s" && l != "si" && l != "sí" && l != "y" {
+					fmt.Fprintln(os.Stderr, "Cancelado: no se ha gastado nada. (Prueba con @agy:gemini-3.8-flash-high …)")
+					return 0
+				}
+			}
+		}
+	}
 	if !*quiet && !*asJSON {
-		fmt.Fprintln(os.Stderr, dim(d.Explain()))
+		light := ""
+		if task.Light {
+			light = " · ⚡ modo ligero"
+		}
+		fmt.Fprintln(os.Stderr, dim(d.Explain()+light))
 	}
 
 	res, err := a.Run(ctx, task, d, app.RunOptions{
@@ -312,13 +341,26 @@ func cmdQuota(args []string) int {
 		fmt.Println("Cuota reiniciada.")
 		return 0
 	}
+	if l, ok := store.Limits("claude"); ok && len(l.Windows) > 0 {
+		fmt.Println("Claude (tu suscripción):")
+		for _, w := range l.Windows {
+			if time.Now().After(w.ResetsAt) {
+				fmt.Printf("  %-7s renovado (dato antiguo)\n", usage.WindowLabel(w.Name))
+				continue
+			}
+			fmt.Printf("  %-7s %3.0f %% · se renueva %s\n", usage.WindowLabel(w.Name), w.Utilization*100, usage.ResetLabel(w.ResetsAt, time.Now()))
+		}
+		fmt.Println(dim(fmt.Sprintf("  (dato de %s; Batuta deja de usar Claude al llegar a parar_al)\n", l.Time.Local().Format("15:04"))))
+	} else {
+		fmt.Println(dim("Claude: cuota aún desconocida (se conoce tras la primera llamada).\n"))
+	}
 	st, err := store.Exhausted()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1
 	}
 	if len(st) == 0 {
-		fmt.Println("Todos los destinos tienen cuota disponible.")
+		fmt.Println("Ninguna IA marcada sin cuota.")
 		return 0
 	}
 	for _, s := range st {
@@ -444,6 +486,7 @@ func cmdFlow(ctx context.Context, args []string, auto bool) int {
 	fs.Var(&files, "f", "")
 	yes := fs.Bool("y", false, "")
 	dry := fs.Bool("dry-run", false, "")
+	noCache := fs.Bool("sin-cache", false, "")
 	var positional []string
 	for {
 		if err := fs.Parse(args); err != nil {
@@ -497,6 +540,7 @@ func cmdFlow(ctx context.Context, args []string, auto bool) int {
 		return 1
 	}
 
+	p.NoCache = *noCache
 	fmt.Fprintln(os.Stderr, planText(p))
 	if *dry {
 		return 0
@@ -530,8 +574,11 @@ func cmdFlow(ctx context.Context, args []string, auto bool) int {
 				say(fmt.Sprintf("✗ %d/%d %s: %v", i+1, n, r.Step.Title, r.Err))
 				return
 			}
-			say(fmt.Sprintf("✓ %d/%d %s · %s · %d tokens · %s → %s", i+1, n, r.Step.Title, r.Res.Target,
-				r.Res.Usage.Total(), r.Res.Duration.Round(time.Second), relTo(a.WorkDir, r.File)))
+			info := fmt.Sprintf("%d tokens · %s", r.Res.Usage.Total(), r.Res.Duration.Round(time.Second))
+			if r.Res.Cached {
+				info = "♻ de la caché (0 tokens)"
+			}
+			say(fmt.Sprintf("✓ %d/%d %s · %s · %s → %s", i+1, n, r.Step.Title, r.Res.Target, info, relTo(a.WorkDir, r.File)))
 		},
 	})
 	var shown []orchestrator.StepResult
@@ -570,6 +617,9 @@ func planText(p *orchestrator.Plan) string {
 		if s.Edits {
 			marks += " ✎ edita archivos"
 		}
+		if s.Light() {
+			marks += " ⚡"
+		}
 		if len(s.Needs) > 0 {
 			var nums []string
 			for _, n := range s.Needs {
@@ -588,4 +638,36 @@ func relTo(base, p string) string {
 		return r
 	}
 	return p
+}
+
+func cmdUsage(args []string) int {
+	fs := flag.NewFlagSet("uso", flag.ContinueOnError)
+	days := fs.Int("dias", 7, "")
+	if err := fs.Parse(args); err != nil {
+		fmt.Fprintln(os.Stderr, "uso: batuta uso [-dias N]")
+		return 2
+	}
+	store, err := usage.Open(usage.DefaultDir())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 1
+	}
+	now := time.Now()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	since := today.AddDate(0, 0, -(*days - 1))
+	es, err := store.Entries(since)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 1
+	}
+	var todays []usage.Entry
+	for _, e := range es {
+		if !e.Time.Before(today) {
+			todays = append(todays, e)
+		}
+	}
+	fmt.Println(usage.Report(usage.Summarize(todays, today), "Hoy", nil))
+	fmt.Println()
+	fmt.Println(usage.Report(usage.Summarize(es, since), fmt.Sprintf("Últimos %d días", *days), nil))
+	return 0
 }

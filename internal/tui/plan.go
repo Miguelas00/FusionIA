@@ -15,6 +15,7 @@ import (
 	"github.com/Miguelas00/FusionIA/internal/config"
 	"github.com/Miguelas00/FusionIA/internal/orchestrator"
 	"github.com/Miguelas00/FusionIA/internal/provider"
+	"github.com/Miguelas00/FusionIA/internal/usage"
 )
 
 // --- mensajes del orquestador ---
@@ -165,6 +166,8 @@ func (m model) handleReviewKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		s.SetTarget(opts[(cur+dir+len(opts))%len(opts)])
 	case "e", " ":
 		m.reviewExpand = !m.reviewExpand
+	case "n":
+		p.NoCache = !p.NoCache
 	case "enter":
 		return m.executePlan()
 	case "esc", "ctrl+c", "q":
@@ -196,6 +199,9 @@ func (m model) reviewView(w int) string {
 		if s.Edits {
 			marks += stWarn.Render(" ✎ edita archivos")
 		}
+		if s.Light() && m.app.Cfg.LightModeOn() {
+			marks += stLight.Render(" ⚡")
+		}
 		if len(s.Needs) > 0 {
 			var nums []string
 			for _, n := range s.Needs {
@@ -203,6 +209,7 @@ func (m model) reviewView(w int) string {
 			}
 			marks += stDim.Render(" ← " + strings.Join(nums, ","))
 		}
+		marks += stDim.Render(" ~" + kTokens(m.stepEstimate(p, s)))
 		label := fmt.Sprintf("%d. %s", i+1, pad(truncate(s.Title, 34), 34))
 		target := providerStyle(s.Target().String()).Render(pad(s.Target().String(), 28))
 		if i == m.reviewIdx {
@@ -222,10 +229,28 @@ func (m model) reviewView(w int) string {
 		}
 		rows = append(rows, "", stDim.Render("📎 Adjuntos: "+strings.Join(names, ", ")+" (solo los reciben los pasos marcados)"))
 	}
-	rows = append(rows, "", stDim.Render("Gasto: "+p.CostSummary()))
+	gasto := stDim.Render("Gasto: " + p.CostSummary())
+	if c := m.claudeEstimate(p); c > 0 {
+		st := stDim
+		if w := m.app.Cfg.WarnAt(); w > 0 && c >= w {
+			st = stWarn
+		}
+		gasto += stDim.Render(" · ") + st.Render("Claude ≈ "+thousands(c)+" tokens")
+	}
+	rows = append(rows, "", gasto+stDim.Render("  ·  ")+stLight.Render("⚡")+stDim.Render(" ligero"))
+	cacheNote := stDim.Render("♻ reutiliza pasos idénticos ya hechos")
+	if p.NoCache {
+		cacheNote = stWarn.Render("♻ caché desactivada: se rehace todo")
+	}
+	if m.app.Cache == nil {
+		cacheNote = ""
+	}
+	if cacheNote != "" {
+		rows = append(rows, cacheNote)
+	}
 	rows = append(rows, stUser.Render("↑↓")+stDim.Render(" paso · ")+stUser.Render("←→")+stDim.Render(" cambiar IA · ")+
-		stUser.Render("e")+stDim.Render(" ver instrucciones · ")+stUser.Render("Enter")+stDim.Render(" ejecutar · ")+
-		stUser.Render("Esc")+stDim.Render(" cancelar"))
+		stUser.Render("e")+stDim.Render(" instrucciones · ")+stUser.Render("n")+stDim.Render(" sin caché · ")+
+		stUser.Render("Enter")+stDim.Render(" ejecutar · ")+stUser.Render("Esc")+stDim.Render(" cancelar"))
 	return stPlan.Width(w - 2).Render(strings.Join(rows, "\n"))
 }
 
@@ -282,14 +307,21 @@ func (m model) handleStepDone(msg stepDoneMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Println(m.wrap(stErr.Render("  ✗ " + n + " " + s.Title + ": " + msg.r.Err.Error())))
 	}
 	res := msg.r.Res
+	if res.Limits != nil && res.Target.Provider == "claude" {
+		m.claudeLimits = res.Limits
+	}
 	st.status, st.target, st.live = "hecho", res.Target.String(), ""
 	st.tokens, st.dur = res.Usage.Total(), res.Duration
 	m.sessionTokens += st.tokens
 	m.byTarget[st.target] += st.tokens
 	m.calls++
 	m.lastTarget = st.target
+	info := fmt.Sprintf(" · %s tokens · %s", thousands(st.tokens), st.dur.Round(100*time.Millisecond))
+	if res.Cached {
+		info = " · ♻ reutilizado de la caché (0 tokens)"
+	}
 	line := stOK.Render("  ✓ "+n) + " " + s.Title + stDim.Render(" · ") + providerStyle(st.target).Render(st.target) +
-		stDim.Render(fmt.Sprintf(" · %s tokens · %s → %s", thousands(st.tokens), st.dur.Round(100*time.Millisecond), relPath(m.app.WorkDir, msg.r.File)))
+		stDim.Render(info+" → "+relPath(m.app.WorkDir, msg.r.File))
 	return m, tea.Println(m.wrap(line))
 }
 
@@ -389,4 +421,35 @@ func relPath(base, p string) string {
 		return r
 	}
 	return p
+}
+
+// stepEstimate: tokens que se calcula que gastará un paso.
+func (m model) stepEstimate(p *orchestrator.Plan, s *orchestrator.Step) int {
+	if m.app.Store == nil {
+		return 0
+	}
+	in := len(s.Prompt)/4 + 3000*len(s.Needs) // ~3k por cada resultado previo
+	if s.Files {
+		in += int(p.FileBytes / 4)
+	}
+	return m.app.Store.EstimateTask(s.Target(), s.Light() && m.app.Cfg.LightModeOn(), in)
+}
+
+// claudeEstimate: total estimado de los pasos que van a Claude.
+func (m model) claudeEstimate(p *orchestrator.Plan) int {
+	total := 0
+	for _, s := range p.Steps {
+		if usage.IsClaude(s.Target()) {
+			total += m.stepEstimate(p, s)
+		}
+	}
+	return total
+}
+
+// kTokens: 12345 → "12k".
+func kTokens(n int) string {
+	if n < 1000 {
+		return fmt.Sprint(n)
+	}
+	return fmt.Sprintf("%dk", (n+500)/1000)
 }

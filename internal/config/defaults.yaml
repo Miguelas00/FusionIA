@@ -33,6 +33,24 @@ default: [agy:gemini-3.8-flash-medium, claude:sonnet]
 # en ~7 s (High piensa de más: ~160 s) y con un tercio de tokens.
 planner: [agy:gemini-3.8-flash-low, agy:gemini-3.8-flash-medium, claude:sonnet]
 
+# Modo ligero: las tareas que son solo texto (traducir, redactar a partir de lo
+# que va en el prompt, los pasos de un flujo que no leen archivos…) van sin
+# herramientas ni MCP. En Claude, una llamada pasa de ~34k a ~4k tokens.
+modo_ligero: true
+
+# Claude informa de cuánto llevas gastado de su límite de 5 horas y del semanal.
+# Al llegar a este porcentaje en cualquiera de los dos, Batuta deja de usar Claude
+# (pasa a Gemini) hasta que se renueve. Así nunca se llega al tope.
+parar_al: 95
+
+# Caché de pasos de planes/flujos: si relanzas un plan (p.ej. tras un fallo a
+# mitad), los pasos idénticos se reutilizan sin gastar nada. 0 = desactivada.
+cache_horas: 24
+
+# Si una tarea de Claude va a gastar más de estos tokens (según tu uso real y lo
+# que le pasas), Batuta pregunta antes de lanzarla. -1 = no avisar nunca.
+aviso_tokens: 100000
+
 # Tiempo que un destino se considera "sin cuota" tras un error de límite.
 quota_cooldown: 1h
 

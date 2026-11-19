@@ -11,6 +11,7 @@ import (
 	"github.com/Miguelas00/FusionIA/internal/app"
 	"github.com/Miguelas00/FusionIA/internal/config"
 	"github.com/Miguelas00/FusionIA/internal/router"
+	"github.com/Miguelas00/FusionIA/internal/usage"
 )
 
 func testApp(t *testing.T) *app.App {
@@ -270,5 +271,38 @@ func TestParallelStepsInFlowView(t *testing.T) {
 	v := m.View()
 	if !strings.Contains(v, "notas del paso uno") || !strings.Contains(v, "buscando en internet") || strings.Count(v, "escribiendo") != 1 {
 		t.Fatalf("cada paso debería mostrar su propio estado:\n%s", v)
+	}
+}
+
+func TestExpensiveClaudeTaskAsksFirst(t *testing.T) {
+	a := testApp(t)
+	st, _ := usage.Open(t.TempDir())
+	a.Store = st
+	big := filepath.Join(a.WorkDir, "apuntes.md")
+	os.WriteFile(big, []byte(strings.Repeat("apuntes ", 60000)), 0o644) // ~120k tokens
+	m := newModel(a, "dark", nil, nil)
+	m.welcomed = true
+	m.attachments = []string{big}
+	m = press(m, "Redacta la memoria de la práctica 2")
+	if m.confirm == nil || m.busy {
+		t.Fatal("una memoria con ~120k tokens para Opus debería pedir confirmación antes")
+	}
+	if v := m.View(); !strings.Contains(v, "Tarea cara") || !strings.Contains(v, "claude:opus") {
+		t.Fatalf("debería explicar el gasto:\n%s", v)
+	}
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("g")})
+	m = next.(model)
+	if m.confirm != nil || !m.busy || !strings.HasPrefix(m.busyTarget, "agy:") {
+		t.Fatalf("g debería lanzarla con Gemini: %q busy=%v", m.busyTarget, m.busy)
+	}
+
+	// Esc: no se lanza nada
+	m2 := newModel(a, "dark", nil, nil)
+	m2.welcomed = true
+	m2.attachments = []string{big}
+	m2 = press(m2, "Redacta la memoria de la práctica 2")
+	next, _ = m2.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if m2 = next.(model); m2.confirm != nil || m2.busy {
+		t.Fatal("Esc debería cancelar sin gastar")
 	}
 }

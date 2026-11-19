@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Miguelas00/FusionIA/internal/cache"
 	"github.com/Miguelas00/FusionIA/internal/config"
 	"github.com/Miguelas00/FusionIA/internal/provider"
 	"github.com/Miguelas00/FusionIA/internal/router"
@@ -107,5 +108,41 @@ func TestStreamingUsedWhenAvailable(t *testing.T) {
 	res, err := r.Run(context.Background(), router.Decision{Chain: []config.Target{tg("agy")}}, provider.Request{})
 	if err != nil || res.Text != "hola" || got != "hola" || s.calls != 0 {
 		t.Fatalf("debería usar RunStream y pasar los trozos: %q %+v %v", got, res, err)
+	}
+}
+
+type overageAI struct{ fake }
+
+func (o *overageAI) Run(context.Context, provider.Request) (*provider.Response, error) {
+	return &provider.Response{Provider: "claude", Text: "x", Limits: &provider.Limits{UsingOverage: true}}, nil
+}
+
+func TestOverageBlocksProvider(t *testing.T) {
+	store, _ := usage.Open(t.TempDir())
+	r := &Runner{Providers: map[string]provider.Provider{"claude": &overageAI{fake{name: "claude"}}}, Store: store}
+	_, err := r.Run(context.Background(), router.Decision{Chain: []config.Target{tg("claude:opus")}}, provider.Request{})
+	if !errors.Is(err, provider.ErrPaidAPI) {
+		t.Fatalf("uso extra de pago debería bloquear: %v", err)
+	}
+	if _, ok := store.ExhaustedUntil(tg("claude:haiku")); !ok {
+		t.Fatal("claude debería quedar bloqueado")
+	}
+}
+
+func TestCacheAvoidsSecondCall(t *testing.T) {
+	agy := &fake{name: "agy"}
+	c, _ := cache.Open(t.TempDir(), time.Hour)
+	r := &Runner{Providers: map[string]provider.Provider{"agy": agy}, Cache: c}
+	d := router.Decision{Chain: []config.Target{tg("agy:x")}}
+	req := provider.Request{Prompt: "paso 1", Cacheable: true}
+	r.Run(context.Background(), d, req)
+	res, err := r.Run(context.Background(), d, req)
+	if err != nil || !res.Cached || agy.calls != 1 || res.Usage.Total() != 0 {
+		t.Fatalf("la segunda vez debería salir de la caché sin llamar: calls=%d %+v", agy.calls, res)
+	}
+	req.Cacheable = false
+	r.Run(context.Background(), d, req)
+	if agy.calls != 2 {
+		t.Fatal("sin Cacheable debe llamar siempre")
 	}
 }

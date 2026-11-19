@@ -36,6 +36,19 @@ type Step struct {
 	Decision router.Decision // IA asignada (Chain[0]) y alternativas
 }
 
+// Light: el paso es solo texto (no lee ni edita archivos y no es de leer,
+// programar o revisar): va en modo ligero, sin herramientas.
+func (s *Step) Light() bool {
+	if s.Files || s.Edits {
+		return false
+	}
+	switch s.Kind {
+	case router.KindRead, router.KindCode, router.KindReview:
+		return false
+	}
+	return true
+}
+
 // Target es la IA asignada al paso.
 func (s *Step) Target() config.Target {
 	if len(s.Decision.Chain) == 0 {
@@ -51,6 +64,7 @@ type Plan struct {
 	Files     []string // adjuntos (rutas absolutas)
 	FileBytes int64
 	Steps     []*Step
+	NoCache   bool // no reutilizar resultados guardados (rehacer todo)
 }
 
 var knownKinds = []router.Kind{router.KindRead, router.KindPlan, router.KindWrite, router.KindAcademic,

@@ -90,6 +90,8 @@ func AutoPlan(ctx context.Context, a *app.App, goal string, files []string) (*Pl
 		FullPrompt: fmt.Sprintf(plannerPrompt, goal, names),
 		JSONSchema: planSchema,
 		WorkDir:    empty,
+		Light:      true, // planificar es solo texto
+		Cacheable:  true,
 	}
 	// Hasta 2 intentos: si la respuesta no se puede leer, se pide otra vez
 	// (con Flash Low cuesta ~11k tokens y unos segundos).

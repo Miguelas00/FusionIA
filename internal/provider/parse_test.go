@@ -2,6 +2,7 @@ package provider_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/Miguelas00/FusionIA/internal/provider"
@@ -140,5 +141,29 @@ func TestAgyStream(t *testing.T) {
 	}
 	if text != "1, 2, 3\n" || acts != "leyendo archivos" || final == nil || final.Text != "1, 2, 3" || final.SessionID != "c1" {
 		t.Fatalf("stream mal interpretado: %q %q %+v", text, acts, final)
+	}
+}
+
+func TestClaudeArgsNeverBare(t *testing.T) {
+	for _, light := range []bool{false, true} {
+		a := claude.ArgsForTest(provider.Request{Light: light, Model: "opus"}, "json")
+		joined := strings.Join(a, " ")
+		if strings.Contains(joined, "--bare") {
+			t.Fatal("--bare usa ANTHROPIC_API_KEY (de pago): prohibido")
+		}
+		if light != strings.Contains(joined, "--strict-mcp-config") {
+			t.Errorf("modo ligero mal aplicado (light=%v): %s", light, joined)
+		}
+	}
+}
+
+func TestClaudeLimits(t *testing.T) {
+	line := []byte(`{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","isUsingOverage":false,"overageEnabled":false,"unifiedWindows":{"five_hour":{"utilization":0.14,"resetsAt":1795131600,"status":"allowed"},"seven_day":{"utilization":0.29,"resetsAt":1795665600,"status":"allowed"}}}}`)
+	l := claude.ParseLimits(line)
+	if l == nil || len(l.Windows) != 2 || l.Windows[0].Name != "five_hour" || l.Windows[0].Utilization != 0.14 || l.Windows[1].ResetsAt.Unix() != 1795665600 {
+		t.Fatalf("límites mal leídos: %+v", l)
+	}
+	if claude.ParseLimits([]byte(`{"type":"result"}`)) != nil {
+		t.Error("otra línea no son límites")
 	}
 }

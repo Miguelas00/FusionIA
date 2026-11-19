@@ -23,8 +23,15 @@ type Request struct {
 	// AllowEdits deja que la IA edite archivos sin preguntar. Solo en pasos que
 	// el usuario ha aprobado explícitamente (p.ej. "implementar" de un flujo).
 	AllowEdits bool
-	JSONSchema string        // si no está vacío, la respuesta debe cumplir este esquema JSON
-	Timeout    time.Duration // 0 = sin límite propio (se respeta el ctx)
+	JSONSchema string // si no está vacío, la respuesta debe cumplir este esquema JSON
+	// Light: modo ligero para tareas que son solo texto (traducir, redactar a
+	// partir de lo que va en el prompt…): sin herramientas ni servidores MCP.
+	// En Claude baja el coste fijo por llamada de ~20-34k a ~4k tokens.
+	Light bool
+	// Cacheable: se puede reutilizar una respuesta idéntica (pasos de planes).
+	Cacheable bool
+	Files     []string      // adjuntos (solo para la clave de caché; la IA los lee del disco)
+	Timeout   time.Duration // 0 = sin límite propio (se respeta el ctx)
 }
 
 // Usage es el consumo de tokens normalizado entre proveedores.
@@ -49,6 +56,7 @@ type Response struct {
 	SessionID string        `json:"session_id,omitempty"`
 	Usage     Usage         `json:"usage"`
 	Duration  time.Duration `json:"duration"`
+	Limits    *Limits       `json:"limits,omitempty"` // cuota informada por la CLI (si la da)
 }
 
 // Model describe un modelo que ofrece un proveedor.
@@ -73,6 +81,21 @@ type Provider interface {
 type Event struct {
 	Text     string // trozo nuevo de la respuesta
 	Activity string // qué está haciendo: "leyendo archivo", "usando Bash"...
+}
+
+// Window es una ventana de límite de uso de la suscripción.
+type Window struct {
+	Name        string    `json:"name"`        // "five_hour", "seven_day"
+	Utilization float64   `json:"utilization"` // 0..1
+	ResetsAt    time.Time `json:"resets_at"`
+}
+
+// Limits es lo que la CLI informa sobre la cuota de la suscripción.
+type Limits struct {
+	Windows        []Window  `json:"windows"`
+	UsingOverage   bool      `json:"using_overage"`   // ⛔ está cobrando uso extra
+	OverageEnabled bool      `json:"overage_enabled"` // la cuenta permite uso extra de pago
+	Time           time.Time `json:"time"`
 }
 
 // Streamer lo implementan los proveedores que pueden dar la respuesta en vivo.

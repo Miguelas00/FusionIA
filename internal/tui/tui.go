@@ -133,6 +133,9 @@ type model struct {
 
 	attachments []string // rutas absolutas para el próximo mensaje
 
+	claudeLimits *provider.Limits // última cuota conocida de Claude
+	confirm      *pendingTask     // tarea cara esperando confirmación
+
 	// Orquestación (fase 3)
 	flows        []orchestrator.Flow
 	review       *orchestrator.Plan // plan esperando aprobación
@@ -157,8 +160,15 @@ func newModel(a *app.App, mdStyle string, b *bridge, convs *conversation.Store) 
 	sp := spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(lipgloss.NewStyle().Foreground(colAccent)))
 
 	flows, _ := orchestrator.LoadFlows(a.WorkDir)
+	var limits *provider.Limits
+	if a.Store != nil {
+		if l, ok := a.Store.Limits("claude"); ok {
+			limits = &l
+		}
+	}
 	return model{
-		app: a, bridge: b, input: ta, spin: sp, mdStyle: mdStyle, convs: convs,
+		claudeLimits: limits,
+		app:          a, bridge: b, input: ta, spin: sp, mdStyle: mdStyle, convs: convs,
 		conv: conversation.New(a.WorkDir), byTarget: map[string]int{}, width: 80, flows: flows,
 	}
 }
@@ -239,6 +249,9 @@ func (m model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	// Plan esperando aprobación: las teclas son para la pantalla del plan.
 	if m.review != nil {
 		return m.handleReviewKey(k)
+	}
+	if m.confirm != nil {
+		return m.handleConfirmKey(k)
 	}
 	// Menú abierto: las flechas, Tab, Enter y Esc son para el menú.
 	if len(m.sugs) > 0 {
@@ -368,7 +381,31 @@ func (m model) submit(text string) (tea.Model, tea.Cmd) {
 	if err != nil {
 		return m, tea.Println(m.wrap(echo + "\n" + stErr.Render("  ✗ "+err.Error()) + "\n"))
 	}
+	task.Light = app.LightForChat(d, task) && m.app.Cfg.LightModeOn()
 
+	dec := renderDecision(d)
+	if task.Light {
+		dec += stDim.Render("  · ") + stLight.Render("⚡ ligero")
+	}
+	// ¿Tarea cara de Claude? Preguntar antes de gastar.
+	if t0 := d.Chain[0]; usage.IsClaude(t0) && m.app.Store != nil && m.app.Cfg.WarnAt() > 0 {
+		if est := m.app.Store.EstimateTask(t0, task.Light, d.InputTokens); est >= m.app.Cfg.WarnAt() {
+			m.confirm = &pendingTask{task: task, d: d, est: est}
+			return m, tea.Println(m.wrap(echo + "\n" + dec))
+		}
+	}
+	return m.launch(task, d, echo+"\n"+dec)
+}
+
+// pendingTask: tarea cara esperando confirmación.
+type pendingTask struct {
+	task app.Task
+	d    router.Decision
+	est  int
+}
+
+// launch ejecuta una tarea ya decidida (con la memoria de la conversación).
+func (m model) launch(task app.Task, d router.Decision, header string) (tea.Model, tea.Cmd) {
 	ctx, cancel := context.WithCancel(context.Background())
 	m.busy, m.cancel, m.started = true, cancel, time.Now()
 	m.busyTarget, m.live, m.activity = d.Chain[0].String(), "", "pensando"
@@ -391,7 +428,50 @@ func (m model) submit(text string) (tea.Model, tea.Cmd) {
 		})
 		return resultMsg{task: task, res: res, err: err}
 	}
-	return m, tea.Sequence(tea.Println(m.wrap(echo+"\n"+renderDecision(d))), tea.Batch(run, m.spin.Tick))
+	if header == "" {
+		return m, tea.Batch(run, m.spin.Tick)
+	}
+	return m, tea.Sequence(tea.Println(m.wrap(header)), tea.Batch(run, m.spin.Tick))
+}
+
+// handleConfirmKey: Enter sigue, g lo hace con Gemini, Esc cancela.
+func (m model) handleConfirmKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+	p := m.confirm
+	switch k.String() {
+	case "enter", "s":
+		m.confirm = nil
+		return m.launch(p.task, p.d, "")
+	case "g":
+		m.confirm = nil
+		for _, t := range m.rankedTargets() {
+			if !usage.IsClaude(t) {
+				p.d = router.Decision{Kind: p.d.Kind, Rule: "elegida por ti", Forced: true, Chain: []config.Target{t}}
+				p.task.Light = false
+				return m.launch(p.task, p.d, stDim.Render("  ↳ cambiado a ")+providerStyle(t.String()).Render(t.String()))
+			}
+		}
+		return m, tea.Println(stErr.Render("  ✗ no hay ninguna IA de Gemini disponible"))
+	case "esc", "ctrl+c", "n":
+		m.confirm = nil
+		return m, tea.Println(stDim.Render("  Cancelado: no se ha gastado nada."))
+	}
+	return m, nil
+}
+
+func (m model) confirmView(w int) string {
+	p := m.confirm
+	t := p.d.Chain[0].String()
+	lines := []string{
+		stWarn.Render("⚠ Tarea cara: ") + "irá a " + providerStyle(t).Render(t) +
+			" y gastará unos " + stBold.Render(thousands(p.est)+" tokens") + " de tu cuota de Claude",
+	}
+	if q := m.quotaBadge(); q != "" {
+		lines = append(lines, stDim.Render("  Ahora mismo: ")+q)
+	}
+	lines = append(lines, "",
+		stUser.Render("Enter")+stDim.Render(" seguir · ")+stUser.Render("g")+stDim.Render(" hacerla con Gemini (cuota de sobra) · ")+
+			stUser.Render("Esc")+stDim.Render(" cancelar")+stDim.Render("   (umbral: aviso_tokens en la config)"))
+	return stPlan.BorderForeground(colWarn).Width(w - 2).Render(strings.Join(lines, "\n"))
 }
 
 func (m model) handleResult(r resultMsg) (tea.Model, tea.Cmd) {
@@ -408,6 +488,9 @@ func (m model) handleResult(r resultMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Println(m.wrap(stErr.Render("  ✗ "+msg) + "\n"))
 	}
 	res := r.res
+	if res.Limits != nil && res.Target.Provider == "claude" {
+		m.claudeLimits = res.Limits
+	}
 	tokens := res.Usage.Total()
 	m.sessionTokens += tokens
 	m.byTarget[res.Target.String()] += tokens
@@ -515,18 +598,17 @@ func (m model) runCommand(name, arg string) (tea.Model, tea.Cmd) {
 		}
 		return out(renderDecision(d))
 	case "uso":
-		return out(m.usageText())
+		return out(m.usageText() + "\n\n" + m.historyReport())
 	case "cuota":
-		st, err := m.app.Store.Exhausted()
-		if err != nil {
-			return out(stErr.Render("  ✗ " + err.Error()))
-		}
-		if len(st) == 0 {
-			return out(stOK.Render("  Todas las IAs tienen cuota disponible."))
-		}
 		var b strings.Builder
-		for _, s := range st {
-			fmt.Fprintf(&b, "  %s %s sin cuota hasta las %s\n", stErr.Render("✗"), s.Key, s.Until.Local().Format("15:04"))
+		b.WriteString(quotaText(m.claudeLimits) + "\n")
+		b.WriteString("  " + providerStyle("agy").Render("Gemini/agy") + stDim.Render(" (su CLI no informa de la cuota; mírala en la app de Antigravity)") + "\n")
+		st, err := m.app.Store.Exhausted()
+		if err == nil && len(st) > 0 {
+			b.WriteString("\n  Marcadas sin cuota:\n")
+			for _, s := range st {
+				fmt.Fprintf(&b, "    %s %s hasta las %s\n", stErr.Render("✗"), s.Key, s.Until.Local().Format("15:04"))
+			}
 		}
 		return out(strings.TrimRight(b.String(), "\n"))
 	case "modelos":
@@ -578,6 +660,34 @@ func (m model) usageText() string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
+// historyReport: uso de hoy y de los últimos 7 días (de usage.jsonl).
+func (m model) historyReport() string {
+	if m.app.Store == nil {
+		return ""
+	}
+	now := time.Now()
+	since := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).AddDate(0, 0, -6)
+	es, err := m.app.Store.Entries(since)
+	if err != nil {
+		return stErr.Render("  ✗ " + err.Error())
+	}
+	style := func(kind, s string) string {
+		switch kind {
+		case "bold":
+			return stBold.Render(s)
+		case "dim":
+			return stDim.Render(s)
+		case "ok":
+			return stOK.Render(s)
+		case "claude", "agy":
+			return providerStyle(kind).Render(s)
+		}
+		return s
+	}
+	r := usage.Report(usage.Summarize(es, since), "Últimos 7 días", style)
+	return "  " + strings.ReplaceAll(r, "\n", "\n  ")
+}
+
 func modelsText(a *app.App) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -622,6 +732,9 @@ func (m model) View() string {
 	if m.review != nil {
 		return m.reviewView(w)
 	}
+	if m.confirm != nil {
+		return m.confirmView(w)
+	}
 
 	// 1. Respuesta en vivo + qué está haciendo la IA
 	if m.flow != nil {
@@ -659,6 +772,9 @@ func (m model) View() string {
 		mode = stBadgeManual.Render("MANUAL")
 	}
 	leftInfo := " " + mode + stDim.Render(fmt.Sprintf("  %s · %s tokens", m.convLabel(), thousands(m.sessionTokens)))
+	if q := m.quotaBadge(); q != "" {
+		leftInfo += stDim.Render(" · ") + q
+	}
 	right := ""
 	switch {
 	case m.forced != nil:
@@ -697,6 +813,70 @@ func previewBox(live string, w int) string {
 		lines = append([]string{stDim.Render("…")}, lines[len(lines)-maxLines:]...)
 	}
 	return stLive.Render(strings.Join(lines, "\n"))
+}
+
+// quotaBadge: "Claude 5 h 14 % · semana 29 %" con colores según lo gastado.
+func (m model) quotaBadge() string {
+	l := m.claudeLimits
+	if l == nil || len(l.Windows) == 0 {
+		return ""
+	}
+	parts := []string{providerStyle("claude").Render("Claude")}
+	for _, w := range l.Windows {
+		if time.Now().After(w.ResetsAt) {
+			continue // ya se renovó: el dato es viejo
+		}
+		pct := int(w.Utilization*100 + 0.5)
+		st := stOK
+		switch {
+		case pct >= 90:
+			st = stErr
+		case pct >= 70:
+			st = stWarn
+		}
+		parts = append(parts, stDim.Render(usage.WindowLabel(w.Name)+" ")+st.Render(fmt.Sprintf("%d %%", pct)))
+	}
+	if len(parts) == 1 {
+		return ""
+	}
+	return strings.Join(parts, stDim.Render(" "))
+}
+
+// quotaText: detalle de la cuota para /cuota y la bienvenida.
+func quotaText(l *provider.Limits) string {
+	if l == nil || len(l.Windows) == 0 {
+		return stDim.Render("  Claude: aún no se sabe (se conoce tras la primera llamada a Claude)")
+	}
+	var b strings.Builder
+	b.WriteString("  " + providerStyle("claude").Render("Claude") + stDim.Render(" (tu suscripción)") + "\n")
+	for _, w := range l.Windows {
+		pct := int(w.Utilization*100 + 0.5)
+		reset := usage.ResetLabel(w.ResetsAt, time.Now())
+		if time.Now().After(w.ResetsAt) {
+			fmt.Fprintf(&b, "    %s %s\n", pad(usage.WindowLabel(w.Name), 7), stDim.Render("renovado (dato antiguo)"))
+			continue
+		}
+		fmt.Fprintf(&b, "    %s %s %s\n", pad(usage.WindowLabel(w.Name), 7), bar(w.Utilization, 20), stDim.Render(fmt.Sprintf("%d %% · se renueva %s", pct, reset)))
+	}
+	if l.OverageEnabled {
+		b.WriteString(stWarn.Render("    ⚠ tu cuenta permite «uso extra» de pago: Batuta para al llegar al límite, pero conviene desactivarlo") + "\n")
+	}
+	b.WriteString(stDim.Render("    (Batuta deja de usar Claude al llegar al límite configurado en parar_al)"))
+	return b.String()
+}
+
+// bar: ▰▰▰▱▱▱ según la utilización.
+func bar(u float64, n int) string {
+	full := int(u*float64(n) + 0.5)
+	full = min(max(full, 0), n)
+	st := stOK
+	switch {
+	case u >= 0.9:
+		st = stErr
+	case u >= 0.7:
+		st = stWarn
+	}
+	return st.Render(strings.Repeat("▰", full)) + stDim.Render(strings.Repeat("▱", n-full))
 }
 
 func (m model) convLabel() string {

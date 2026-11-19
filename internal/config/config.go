@@ -81,6 +81,16 @@ type Config struct {
 	Rules         []Rule        `yaml:"rules"`
 	// Planner: IAs que dividen una petición grande en pasos (/plan).
 	Planner []Target `yaml:"planner"`
+	// LightMode: modo ligero (sin herramientas) en tareas de solo texto.
+	LightMode *bool `yaml:"modo_ligero"`
+	// StopAt: porcentaje de uso (de cualquier límite de la suscripción) a partir
+	// del cual Batuta deja de usar esa IA hasta que se renueve. Por defecto 95.
+	StopAt float64 `yaml:"parar_al"`
+	// CacheHours: horas que se guardan los resultados de pasos de planes (0 = sin caché).
+	CacheHours *int `yaml:"cache_horas"`
+	// WarnTokens: si una tarea de Claude se estima por encima de esto, se pide
+	// confirmación antes de lanzarla. 0 = 100.000 por defecto; -1 = nunca avisar.
+	WarnTokens int `yaml:"aviso_tokens"`
 
 	// Sources son los archivos que se han cargado (para mostrarlos).
 	Sources []string `yaml:"-"`
@@ -146,6 +156,18 @@ func Merge(base, over *Config) *Config {
 	if len(over.Default) > 0 {
 		out.Default = over.Default
 	}
+	if over.WarnTokens != 0 {
+		out.WarnTokens = over.WarnTokens
+	}
+	if over.CacheHours != nil {
+		out.CacheHours = over.CacheHours
+	}
+	if over.StopAt > 0 {
+		out.StopAt = over.StopAt
+	}
+	if over.LightMode != nil {
+		out.LightMode = over.LightMode
+	}
 	if len(over.Planner) > 0 {
 		out.Planner = over.Planner
 	}
@@ -191,4 +213,26 @@ func (c *Config) Validate(known []string) error {
 		}
 	}
 	return nil
+}
+
+// LightModeOn indica si el modo ligero está activado (por defecto, sí).
+func (c *Config) LightModeOn() bool { return c.LightMode == nil || *c.LightMode }
+
+// CacheTTL: cuánto dura la caché (24 h por defecto; 0 la desactiva).
+func (c *Config) CacheTTL() time.Duration {
+	if c.CacheHours == nil {
+		return 24 * time.Hour
+	}
+	return time.Duration(*c.CacheHours) * time.Hour
+}
+
+// WarnAt: umbral de aviso de gasto (0 = nunca).
+func (c *Config) WarnAt() int {
+	switch {
+	case c.WarnTokens < 0:
+		return 0
+	case c.WarnTokens == 0:
+		return 100000
+	}
+	return c.WarnTokens
 }

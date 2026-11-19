@@ -275,3 +275,26 @@ func TestDocExamplesAreValid(t *testing.T) {
 		t.Error("un paso sin prompt debería dar error")
 	}
 }
+
+func TestLightStepsRunWithoutTools(t *testing.T) {
+	a, cl, ag := testApp(t)
+	os.WriteFile(filepath.Join(a.WorkDir, "e.md"), []byte("x"), 0o644)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	flows, _ := LoadFlows(a.WorkDir)
+	f, _ := FindFlow(flows, "memoria")
+	p, _ := f.Plan("Memoria", []string{"e.md"}, a.WorkDir)
+	p.Assign(a.Router)
+	if _, err := Execute(context.Background(), a, p, Hooks{}); err != nil {
+		t.Fatal(err)
+	}
+	// redactar (Opus): solo texto → ligero y en carpeta vacía
+	if r := cl.reqs[0]; !r.Light || r.WorkDir == a.WorkDir {
+		t.Fatalf("redactar debería ir ligero en carpeta vacía: %+v", r)
+	}
+	// leer y revisar (Gemini, con adjuntos): con herramientas, en el proyecto
+	for _, r := range ag.reqs {
+		if r.Light || r.WorkDir != a.WorkDir {
+			t.Fatalf("los pasos que leen archivos necesitan herramientas: %+v", r)
+		}
+	}
+}
