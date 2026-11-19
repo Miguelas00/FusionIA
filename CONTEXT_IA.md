@@ -102,7 +102,9 @@ Usuario (TUI / CLI)
 ## 4. Estructura del repo
 
 ```
-cmd/batuta/main.go              CLI: prompt, route, providers, quota, config
+cmd/batuta/main.go              CLI: TUI (sin argumentos), prompt, route, providers, quota, config
+internal/app/                   une proveedores + config + router + cuotas (lo usan CLI y TUI)
+internal/tui/                   interfaz interactiva (Bubble Tea)
 internal/provider/provider.go   interfaz Provider + tipos + errores (ErrQuota, ErrAuth, ErrNotInstalled)
 internal/provider/exec.go       ejecución segura de CLIs (sin shell, límites, detección de "inicia sesión")
 internal/provider/claude/       adaptador Claude Code
@@ -117,7 +119,7 @@ CONTEXT_IA.md                   ESTE archivo
 CLAUDE.md / AGENTS.md           apuntan aquí para que Claude Code y agy lo lean solos
 ```
 
-Previsto: `internal/tui/` (fase 2), `internal/orchestrator/` y `internal/workspace/` (fase 3), `internal/cache/` (fase 4).
+Previsto: `internal/orchestrator/` y `internal/workspace/` (fase 3), `internal/cache/` (fase 4).
 
 ---
 
@@ -144,7 +146,7 @@ Previsto: `internal/tui/` (fase 2), `internal/orchestrator/` y `internal/workspa
 ### Fase 0 — Base ✅
 - [x] Repo, Go con mise, estructura, CONTEXT_IA.md
 
-### Fase 1 — Núcleo: config, router y control manual ✅ (pendiente de visto bueno, PR `fase-1-router`)
+### Fase 1 — Núcleo: config, router y control manual ✅ (aprobada y mergeada, PR #1)
 - [x] Interfaz `Provider` + adaptadores `claude` y `agy`
 - [x] Config (`~/.config/batuta/config.yaml` + `.batuta/config.yaml`), `batuta config [init]`
 - [x] Router v1 por reglas (tipo de tarea + tamaño de entrada) con explicación
@@ -157,10 +159,21 @@ Previsto: `internal/tui/` (fase 2), `internal/orchestrator/` y `internal/workspa
 - [x] `batuta quota mark <destino> [5h]` para avisar a mano de que una IA está sin cuota
 - [ ] GIF de la demo (falta instalar `vhs` + `ttyd`; el script `demos/fase-1.sh` ya funciona)
 
-### Fase 2 — TUI estilo Claude Code
-- [ ] Bubble Tea: input, historial, render markdown (Glamour), spinner por IA
-- [ ] Panel de "quién está haciendo qué" + tokens consumidos
-- [ ] Comandos `/model`, `/provider`, `/plan`, `/usage`
+### Fase 2 — TUI estilo Claude Code (en curso, rama `fase-2-tui`, PR en borrador)
+**Primera mitad (checkpoint visual, esperando opinión):**
+- [x] `batuta` sin argumentos abre la TUI (Bubble Tea + Lip Gloss + Glamour)
+- [x] Estilo Claude Code: conversación en el historial normal de la terminal + zona fija abajo
+- [x] Decisión del router visible en cada mensaje; respuesta en markdown; tokens y tiempo
+- [x] Indicador "IA trabajando… Xs", cancelar con Esc/Ctrl+C
+- [x] Comandos en español con alias en inglés: /ayuda /auto /usar /modelos /ruta /uso /cuota /limpiar /salir
+- [x] Modo manual (/usar) y automático (/auto) visibles en la barra inferior
+- [x] `internal/app`: lógica común para CLI y TUI
+**Segunda mitad (tras el visto bueno del checkpoint):**
+- [ ] Respuestas en vivo (`stream-json`): ver qué hace la IA mientras trabaja
+- [ ] Conversación continua (reanudar sesión con la misma IA: `--resume` / `--conversation`)
+- [ ] Adjuntar archivos desde la TUI (`/adjuntar ruta` o `@archivo`)
+- [ ] Selector de modelo con flechas
+- [ ] GIF de la demo
 
 ### Fase 3 — Orquestación
 - [ ] Planificador: dividir petición en pasos (con `--json-schema` para que el plan salga estructurado)
@@ -182,10 +195,10 @@ Previsto: `internal/tui/` (fase 2), `internal/orchestrator/` y `internal/workspa
 
 ## 7. Estado actual y siguiente paso
 
-**Estado**: Fase 1 terminada en la rama `fase-1-router`, con PR abierto **esperando el visto bueno**.
-No empezar la fase 2 (TUI) hasta que se apruebe y se haga merge.
+**Estado**: Fase 1 aprobada y en `main`. Fase 2 a mitad: **checkpoint visual** de la TUI básica
+(rama `fase-2-tui`, PR en borrador) **esperando la opinión del usuario** sobre el estilo antes de seguir.
 
-**Siguiente paso**: tras el visto bueno, fase 2 (TUI con Bubble Tea) según PLAN.md.
+**Siguiente paso**: aplicar el feedback del checkpoint y hacer la segunda mitad de la fase 2.
 
 **Pendientes conocidos**
 - La sesión de `agy` puede caducar: Batuta lo detecta (`ErrAuth`) y pasa a otra IA; hay que volver a abrir `agy` para iniciar sesión.
@@ -205,6 +218,7 @@ No empezar la fase 2 (TUI) hasta que se apruebe y se haga merge.
 mise install                    # instala Go fijado en mise.toml
 go test ./...                   # tests
 go build -o bin/batuta ./cmd/batuta
+./bin/batuta                    # interfaz interactiva
 ./bin/batuta providers          # comprueba CLIs y modelos
 ./bin/batuta route "Planifica X" # qué IA elegiría (no gasta cuota)
 ./bin/batuta "Resume esto" -f doc.md
@@ -225,6 +239,9 @@ Requisitos: tener `claude` y/o `agy` instalados **y con sesión iniciada**.
 
 ## 9. Bitácora
 
+- **2026-11-19** — **Fase 1 aprobada y mergeada (PR #1).** Empezada la fase 2: TUI básica estilo Claude Code
+  (historial en la terminal + zona fija abajo), comandos en español, modo manual/auto, cancelar con Esc.
+  Probada en tmux con una llamada real a Gemini Flash. Checkpoint visual en PR borrador.
 - **2026-11-19** — Nuevos tipos de tarea: **universidad** (memoria, práctica, TFG… → claude:opus, gana a los demás
   tipos y a "entrada-enorme") y **redactar** (email, informe, documento… → claude:sonnet). Palabras de universidad
   con coincidencia exacta para evitar falsos positivos ("prácticamente", "fuga de memoria").
