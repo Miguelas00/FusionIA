@@ -31,6 +31,10 @@ var (
 	stBadgeAuto   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FFFFFF")).Background(colOKBg).Padding(0, 1)
 	stBadgeManual = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FFFFFF")).Background(colWarnBg).Padding(0, 1)
 
+	// Respuesta en vivo: con una barra a la izquierda, como una cita
+	stLive = lipgloss.NewStyle().Border(lipgloss.NormalBorder(), false, false, false, true).
+		BorderForeground(colAccent).PaddingLeft(1).MarginLeft(1)
+
 	// Menú de / y @
 	stMenu   = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colDim).Padding(0, 1)
 	stSug    = lipgloss.NewStyle().Foreground(colAccent)

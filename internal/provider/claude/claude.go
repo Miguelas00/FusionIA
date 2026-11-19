@@ -82,28 +82,11 @@ func (c *Claude) Run(ctx context.Context, req provider.Request) (*provider.Respo
 	if err := c.Available(ctx); err != nil {
 		return nil, err // nunca ejecutar si no es con la suscripción
 	}
-	if req.Timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, req.Timeout)
-		defer cancel()
-	}
-	// El prompt va por stdin: no aparece en `ps` y no hay límite de longitud de argumento.
-	args := []string{"-p", "--output-format", "json"}
-	if req.Model != "" {
-		args = append(args, "--model", req.Model)
-	}
-	if req.SessionID != "" {
-		args = append(args, "--resume", req.SessionID)
-	}
-	if req.ReadOnly {
-		args = append(args, "--permission-mode", "plan")
-	}
-	for _, d := range req.AddDirs {
-		args = append(args, "--add-dir", d)
-	}
-
+	ctx, cancel := withTimeout(ctx, req.Timeout)
+	defer cancel()
 	start := time.Now()
-	out, err := provider.Exec(ctx, req.WorkDir, req.Prompt, bin, args...)
+	// El prompt va por stdin: no aparece en `ps` y no hay límite de longitud de argumento.
+	out, err := provider.Exec(ctx, req.WorkDir, req.Prompt, bin, args(req, "json")...)
 	if err != nil {
 		return nil, err
 	}
@@ -113,6 +96,124 @@ func (c *Claude) Run(ctx context.Context, req provider.Request) (*provider.Respo
 	}
 	resp.Duration = time.Since(start)
 	return resp, nil
+}
+
+// RunStream es Run pero avisando de cada trozo de respuesta según llega.
+func (c *Claude) RunStream(ctx context.Context, req provider.Request, onEvent func(provider.Event)) (*provider.Response, error) {
+	if err := c.Available(ctx); err != nil {
+		return nil, err
+	}
+	ctx, cancel := withTimeout(ctx, req.Timeout)
+	defer cancel()
+	start := time.Now()
+	var final *provider.Response
+	var parseErr error
+	err := provider.ExecLines(ctx, req.WorkDir, req.Prompt, func(line []byte) {
+		ev, resp, err := ParseStreamLine(line)
+		switch {
+		case err != nil:
+			parseErr = err
+		case resp != nil:
+			final = resp
+		case ev != nil:
+			onEvent(*ev)
+		}
+	}, bin, append(args(req, "stream-json"), "--verbose", "--include-partial-messages")...)
+	if err != nil {
+		return nil, err
+	}
+	if parseErr != nil {
+		return nil, parseErr
+	}
+	if final == nil {
+		return nil, fmt.Errorf("claude: la respuesta terminó sin resultado")
+	}
+	final.Duration = time.Since(start)
+	return final, nil
+}
+
+func args(req provider.Request, format string) []string {
+	a := []string{"-p", "--output-format", format}
+	if req.Model != "" {
+		a = append(a, "--model", req.Model)
+	}
+	if req.SessionID != "" {
+		a = append(a, "--resume", req.SessionID)
+	}
+	if req.ReadOnly {
+		a = append(a, "--permission-mode", "plan")
+	}
+	for _, d := range req.AddDirs {
+		a = append(a, "--add-dir", d)
+	}
+	return a
+}
+
+func withTimeout(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	if d > 0 {
+		return context.WithTimeout(ctx, d)
+	}
+	return context.WithCancel(ctx)
+}
+
+// ParseStreamLine interpreta una línea de `--output-format stream-json`:
+// devuelve un evento (texto o actividad), la respuesta final, o nada.
+func ParseStreamLine(line []byte) (*provider.Event, *provider.Response, error) {
+	var head struct {
+		Type  string `json:"type"`
+		Event struct {
+			Type  string `json:"type"`
+			Delta struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"delta"`
+			ContentBlock struct {
+				Type string `json:"type"`
+				Name string `json:"name"`
+			} `json:"content_block"`
+		} `json:"event"`
+	}
+	if err := json.Unmarshal(line, &head); err != nil {
+		return nil, nil, nil // línea que no es JSON: se ignora
+	}
+	switch head.Type {
+	case "stream_event":
+		e := head.Event
+		if e.Type == "content_block_delta" && e.Delta.Type == "text_delta" && e.Delta.Text != "" {
+			return &provider.Event{Text: e.Delta.Text}, nil, nil
+		}
+		if e.Type == "content_block_start" && e.ContentBlock.Type == "tool_use" {
+			return &provider.Event{Activity: toolLabel(e.ContentBlock.Name)}, nil, nil
+		}
+		if e.Type == "content_block_start" && e.ContentBlock.Type == "thinking" {
+			return &provider.Event{Activity: "pensando"}, nil, nil
+		}
+	case "result":
+		resp, err := Parse(line)
+		return nil, resp, err
+	}
+	return nil, nil, nil
+}
+
+// toolLabel traduce las herramientas de Claude Code a algo legible.
+func toolLabel(name string) string {
+	switch name {
+	case "Read":
+		return "leyendo archivos"
+	case "Grep", "Glob":
+		return "buscando en archivos"
+	case "Edit", "Write", "MultiEdit", "NotebookEdit":
+		return "editando archivos"
+	case "Bash":
+		return "ejecutando comandos"
+	case "WebFetch", "WebSearch":
+		return "buscando en internet"
+	case "Task", "Agent":
+		return "lanzando un subagente"
+	case "TodoWrite":
+		return "organizando tareas"
+	}
+	return "usando " + name
 }
 
 // result es el subconjunto de `claude -p --output-format json` que usamos.

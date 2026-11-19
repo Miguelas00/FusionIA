@@ -26,6 +26,8 @@ type Runner struct {
 	// Before permite ajustar la petición para cada destino antes de lanzarla
 	// (p.ej. reanudar la sesión de esa IA y darle el contexto que no ha visto).
 	Before func(t config.Target, req *provider.Request)
+	// OnEvent recibe la respuesta en vivo (si el proveedor lo soporta).
+	OnEvent func(t config.Target, e provider.Event)
 }
 
 // Result es la respuesta y el destino que la dio.
@@ -49,7 +51,13 @@ func (r *Runner) Run(ctx context.Context, d router.Decision, req provider.Reques
 		if r.Before != nil {
 			r.Before(t, &attempt)
 		}
-		resp, err := p.Run(ctx, attempt)
+		var resp *provider.Response
+		var err error
+		if sp, ok := p.(provider.Streamer); ok && r.OnEvent != nil {
+			resp, err = sp.RunStream(ctx, attempt, func(e provider.Event) { r.OnEvent(t, e) })
+		} else {
+			resp, err = p.Run(ctx, attempt)
+		}
 		r.record(t, d, resp, err)
 		if err == nil {
 			return &Result{Response: resp, Target: t, Attempts: i + 1}, nil

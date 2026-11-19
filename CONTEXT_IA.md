@@ -172,7 +172,8 @@ Previsto: `internal/orchestrator/` y `internal/workspace/` (fase 3), `internal/c
 - [x] **Memoria de conversación**: cada IA reanuda su sesión; si entra otra IA recibe solo lo que se perdió (recortado);
       los seguimientos sin tipo claro siguen con la misma IA; guardadas en disco (0600), `/nueva`, `/reanudar`
 - [x] Comandos: /ayuda /usar /auto /nueva /reanudar /modelos /ruta /uso /cuota /limpiar /salir
-- [ ] Respuestas en vivo (`stream-json`)
+- [x] Respuestas en vivo (`stream-json`): vista previa con las últimas líneas + qué está haciendo la IA (leyendo, editando…)
+- [x] Pantalla limpia al entrar
 - [ ] Adjuntar archivos desde la TUI
 - [ ] GIF de la demo
 

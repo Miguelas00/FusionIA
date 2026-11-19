@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -28,24 +29,63 @@ func Exec(ctx context.Context, dir string, stdin string, name string, args ...st
 	cmd.Stdout, cmd.Stderr = &out, &errb
 
 	runErr := cmd.Run()
+	return out.Bytes(), runError(ctx, name, runErr, errb.String(), out.String())
+}
+
+// ExecLines es como Exec pero entrega la salida línea a línea mientras la
+// CLI trabaja (para respuestas en vivo con --output-format stream-json).
+func ExecLines(ctx context.Context, dir string, stdin string, onLine func([]byte), name string, args ...string) error {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = dir
+	cmd.Env = SafeEnv() // REGLA Nº 1: nunca pasar claves de API de pago a las CLIs
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(stdin)
+	}
+	var errb limitedBuffer
+	errb.limit = 1 << 20
+	cmd.Stderr = &errb
+	pipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return runError(ctx, name, err, "", "")
+	}
+	sc := bufio.NewScanner(pipe)
+	sc.Buffer(make([]byte, 64*1024), maxOutput)
+	var last []byte // por si falla: la última línea suele explicar el motivo
+	for sc.Scan() {
+		line := sc.Bytes()
+		last = append(last[:0], line...)
+		onLine(line)
+	}
+	if err := sc.Err(); err != nil {
+		_ = cmd.Process.Kill()
+	}
+	runErr := cmd.Wait()
+	return runError(ctx, name, runErr, errb.String(), string(last))
+}
+
+// runError traduce el resultado de un proceso a los errores de Batuta.
+func runError(ctx context.Context, name string, runErr error, stderr, stdout string) error {
 	if ctx.Err() != nil {
-		return out.Bytes(), fmt.Errorf("%s: %w", name, ctx.Err())
+		return fmt.Errorf("%s: %w", name, ctx.Err())
 	}
-	if runErr != nil {
-		var execErr *exec.Error
-		if errors.As(runErr, &execErr) {
-			return nil, fmt.Errorf("%s: %w", name, ErrNotInstalled)
-		}
-		msg := strings.TrimSpace(errb.String())
-		if msg == "" {
-			msg = strings.TrimSpace(out.String())
-		}
-		if IsAuthMessage(msg) {
-			return out.Bytes(), fmt.Errorf("%s: %w (abre `%s` en una terminal e inicia sesión)", name, ErrAuth, name)
-		}
-		return out.Bytes(), fmt.Errorf("%s falló: %v: %s", name, runErr, truncate(msg, 500))
+	if runErr == nil {
+		return nil
 	}
-	return out.Bytes(), nil
+	var execErr *exec.Error
+	if errors.As(runErr, &execErr) {
+		return fmt.Errorf("%s: %w", name, ErrNotInstalled)
+	}
+	msg := strings.TrimSpace(stderr)
+	if msg == "" {
+		msg = strings.TrimSpace(stdout)
+	}
+	if IsAuthMessage(msg) {
+		return fmt.Errorf("%s: %w (abre `%s` en una terminal e inicia sesión)", name, ErrAuth, name)
+	}
+	return fmt.Errorf("%s falló: %v: %s", name, runErr, truncate(msg, 500))
 }
 
 // LookPath comprueba que un binario existe.

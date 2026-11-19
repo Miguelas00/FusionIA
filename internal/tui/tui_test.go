@@ -161,3 +161,19 @@ func TestAtMenuCompletes(t *testing.T) {
 		t.Fatalf("Tab debería completar y cerrar el menú: %q", m.input.Value())
 	}
 }
+
+func TestLivePreview(t *testing.T) {
+	m := newModel(testApp(t), "dark", nil, nil)
+	m.welcomed, m.busy, m.busyTarget = true, true, "agy:gemini-3.8-flash-low"
+	next, _ := m.Update(streamMsg{target: "agy:gemini-3.8-flash-low", text: "Hola, "})
+	next, _ = next.(model).Update(streamMsg{target: "agy:gemini-3.8-flash-low", text: "esto llega en vivo"})
+	m = next.(model)
+	if v := m.View(); !strings.Contains(v, "esto llega en vivo") || !strings.Contains(v, "escribiendo") {
+		t.Fatalf("la respuesta en vivo debería verse:\n%s", v)
+	}
+	// Si cambia de IA (fallback), lo anterior se descarta.
+	next, _ = m.Update(streamMsg{target: "claude:sonnet", text: "otra"})
+	if m = next.(model); m.live != "otra" {
+		t.Fatalf("al cambiar de IA debería empezar de cero: %q", m.live)
+	}
+}

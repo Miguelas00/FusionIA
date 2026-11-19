@@ -127,7 +127,7 @@ func (a *App) Decide(t Task) (router.Decision, error) {
 // Run ejecuta la tarea con fallback.
 func (a *App) Run(ctx context.Context, t Task, d router.Decision, opts RunOptions) (*runner.Result, error) {
 	r := &runner.Runner{Providers: a.Providers, Store: a.Store, Cooldown: a.Cfg.QuotaCooldown,
-		OnFallback: opts.OnFallback, Before: opts.Before}
+		OnFallback: opts.OnFallback, Before: opts.Before, OnEvent: opts.OnEvent}
 	return r.Run(ctx, d, provider.Request{
 		Prompt: t.FullPrompt, WorkDir: a.WorkDir, AddDirs: t.Dirs, ReadOnly: t.ReadOnly,
 		Timeout: opts.Timeout,
@@ -139,6 +139,7 @@ type RunOptions struct {
 	Timeout    time.Duration // por intento; 0 = sin límite propio
 	OnFallback func(from config.Target, err error)
 	Before     func(t config.Target, req *provider.Request) // ajustes por destino (sesión, contexto)
+	OnEvent    func(t config.Target, e provider.Event)      // respuesta en vivo
 }
 
 // FallbackReason explica en español por qué se descartó un destino.
@@ -167,6 +168,19 @@ func (s *simulatedQuota) Run(ctx context.Context, req provider.Request) (*provid
 		if strings.TrimSpace(k) == key {
 			return nil, fmt.Errorf("%s: %w (simulado)", key, provider.ErrQuota)
 		}
+	}
+	return s.Provider.Run(ctx, req)
+}
+
+func (s *simulatedQuota) RunStream(ctx context.Context, req provider.Request, onEvent func(provider.Event)) (*provider.Response, error) {
+	key := usage.QuotaKey(config.Target{Provider: s.Name(), Model: req.Model})
+	for _, k := range s.keys {
+		if strings.TrimSpace(k) == key {
+			return nil, fmt.Errorf("%s: %w (simulado)", key, provider.ErrQuota)
+		}
+	}
+	if sp, ok := s.Provider.(provider.Streamer); ok {
+		return sp.RunStream(ctx, req, onEvent)
 	}
 	return s.Provider.Run(ctx, req)
 }

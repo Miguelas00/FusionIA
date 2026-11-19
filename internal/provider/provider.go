@@ -65,6 +65,17 @@ type Provider interface {
 	Run(ctx context.Context, req Request) (*Response, error)
 }
 
+// Event es algo que pasa mientras una IA trabaja (respuestas en vivo).
+type Event struct {
+	Text     string // trozo nuevo de la respuesta
+	Activity string // qué está haciendo: "leyendo archivo", "usando Bash"...
+}
+
+// Streamer lo implementan los proveedores que pueden dar la respuesta en vivo.
+type Streamer interface {
+	RunStream(ctx context.Context, req Request, onEvent func(Event)) (*Response, error)
+}
+
 // Errores comunes que el router usa para decidir alternativas.
 var (
 	ErrNotInstalled = errors.New("CLI no instalada o no encontrada en PATH")

@@ -78,6 +78,13 @@ type resultMsg struct {
 
 type fallbackMsg struct{ text string }
 
+// streamMsg: un trozo de respuesta en vivo.
+type streamMsg struct {
+	target   string
+	text     string
+	activity string
+}
+
 type modelsMsg struct{ text string }
 
 // --- modelo ---
@@ -106,6 +113,8 @@ type model struct {
 
 	busy       bool
 	busyTarget string
+	live       string // respuesta en vivo de la tarea en curso
+	activity   string // qué está haciendo la IA ahora
 	started    time.Time
 	cancel     context.CancelFunc
 
@@ -170,8 +179,21 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.spin, cmd = m.spin.Update(msg)
 		return m, cmd
 
+	case streamMsg:
+		if msg.target != m.busyTarget { // cambió de IA (fallback): empezar de cero
+			m.busyTarget, m.live = msg.target, ""
+		}
+		if msg.text != "" {
+			m.live += msg.text
+			m.activity = "escribiendo"
+		}
+		if msg.activity != "" {
+			m.activity = msg.activity
+		}
+		return m, nil
+
 	case fallbackMsg:
-		m.busyTarget = "" // el siguiente destino lo dirá el resultado
+		m.busyTarget, m.live, m.activity = "", "", "" // el siguiente destino lo dirá el resultado
 		return m, tea.Println(m.wrap(stWarn.Render("  ⚠ " + msg.text)))
 
 	case modelsMsg:
@@ -314,7 +336,7 @@ func (m model) submit(text string) (tea.Model, tea.Cmd) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	m.busy, m.cancel, m.started = true, cancel, time.Now()
-	m.busyTarget = d.Chain[0].String()
+	m.busyTarget, m.live, m.activity = d.Chain[0].String(), "", "pensando"
 
 	a, b, conv := m.app, m.bridge, m.conv
 	run := func() tea.Msg {
@@ -322,6 +344,9 @@ func (m model) submit(text string) (tea.Model, tea.Cmd) {
 			Timeout: taskTimeout,
 			OnFallback: func(from config.Target, err error) {
 				b.send(fallbackMsg{text: fmt.Sprintf("%s %s → pruebo el siguiente", from, app.FallbackReason(from, err))})
+			},
+			OnEvent: func(t config.Target, e provider.Event) {
+				b.send(streamMsg{target: t.String(), text: e.Text, activity: e.Activity})
 			},
 			// Memoria: cada IA continúa su sesión y recibe solo lo que se perdió.
 			Before: func(t config.Target, req *provider.Request) {
@@ -335,7 +360,7 @@ func (m model) submit(text string) (tea.Model, tea.Cmd) {
 }
 
 func (m model) handleResult(r resultMsg) (tea.Model, tea.Cmd) {
-	m.busy, m.busyTarget = false, ""
+	m.busy, m.busyTarget, m.live, m.activity = false, "", "", ""
 	if m.cancel != nil {
 		m.cancel()
 		m.cancel = nil
@@ -524,14 +549,21 @@ func (m model) View() string {
 	w := max(20, m.width)
 	var parts []string
 
-	// 1. Trabajando…
+	// 1. Respuesta en vivo + qué está haciendo la IA
 	if m.busy {
 		target := m.busyTarget
 		if target == "" {
 			target = "siguiente IA"
 		}
+		if m.live != "" {
+			parts = append(parts, m.livePreview(w))
+		}
+		act := m.activity
+		if act == "" {
+			act = "trabajando"
+		}
 		parts = append(parts, " "+m.spin.View()+" "+providerStyle(target).Render(target)+
-			stDim.Render(fmt.Sprintf(" trabajando… %s · Esc para cancelar", time.Since(m.started).Round(time.Second))))
+			stDim.Render(fmt.Sprintf(" %s… %s · Esc para cancelar", act, time.Since(m.started).Round(time.Second))))
 	}
 
 	// 2. Menú de / y @
@@ -568,6 +600,18 @@ func (m model) View() string {
 	prompt := stUser.Render("›") + " "
 	parts = append(parts, box.Width(w-2).Render(lipgloss.JoinHorizontal(lipgloss.Top, prompt, m.input.View())))
 	return strings.Join(parts, "\n")
+}
+
+// livePreview enseña las últimas líneas de la respuesta mientras llega.
+// Al terminar se imprime completa y bien formateada en el historial.
+func (m model) livePreview(w int) string {
+	const maxLines = 12
+	wrapped := lipgloss.NewStyle().Width(max(20, w-4)).Render(strings.TrimRight(m.live, "\n"))
+	lines := strings.Split(wrapped, "\n")
+	if len(lines) > maxLines {
+		lines = append([]string{stDim.Render("…")}, lines[len(lines)-maxLines:]...)
+	}
+	return stLive.Render(strings.Join(lines, "\n"))
 }
 
 func (m model) convLabel() string {
