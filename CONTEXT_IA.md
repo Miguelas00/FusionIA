@@ -171,10 +171,10 @@ Previsto: `internal/orchestrator/` y `internal/workspace/` (fase 3), `internal/c
 - [x] Menú al escribir `/` (comandos), `/usar ` (IAs con flechas) , `/reanudar ` (conversaciones) y `@` (IA para un mensaje)
 - [x] **Memoria de conversación**: cada IA reanuda su sesión; si entra otra IA recibe solo lo que se perdió (recortado);
       los seguimientos sin tipo claro siguen con la misma IA; guardadas en disco (0600), `/nueva`, `/reanudar`
-- [x] Comandos: /ayuda /usar /auto /nueva /reanudar /modelos /ruta /uso /cuota /limpiar /salir
+- [x] Comandos: /ayuda /usar /auto /nueva /reanudar /adjuntar /quitar /modelos /ruta /uso /cuota /limpiar /salir
 - [x] Respuestas en vivo (`stream-json`): vista previa con las últimas líneas + qué está haciendo la IA (leyendo, editando…)
 - [x] Pantalla limpia al entrar
-- [ ] Adjuntar archivos desde la TUI
+- [x] Adjuntar archivos desde la TUI: `/adjuntar` con explorador de carpetas en el menú, `/quitar`; la IA los lee del disco
 - [ ] GIF de la demo
 
 ### Fase 3 — Orquestación

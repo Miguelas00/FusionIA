@@ -2,6 +2,8 @@ package tui
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -20,7 +22,7 @@ type suggestion struct {
 const maxSuggestions = 7
 
 // suggestionsFor calcula el menú según lo escrito.
-func suggestionsFor(value string, targets []config.Target, recent []conversation.Summary) []suggestion {
+func suggestionsFor(value string, targets []config.Target, recent []conversation.Summary, workDir string) []suggestion {
 	if strings.Contains(value, "\n") {
 		return nil
 	}
@@ -34,6 +36,8 @@ func suggestionsFor(value string, targets []config.Target, recent []conversation
 			return targetSuggestions(arg, targets, "/usar ", true)
 		case "reanudar":
 			return conversationSuggestions(arg, recent)
+		case "adjuntar":
+			return pathSuggestions(arg, workDir)
 		}
 	case strings.HasPrefix(value, "@") && !strings.Contains(value, " "):
 		return targetSuggestions(value[1:], targets, "@", false)
@@ -134,5 +138,77 @@ func ago(t time.Time) string {
 		return "ayer"
 	default:
 		return t.Local().Format("02/01")
+	}
+}
+
+// pathSuggestions navega por carpetas para /adjuntar: las carpetas se abren
+// (Enter entra en ellas) y los archivos se adjuntan.
+func pathSuggestions(arg, workDir string) []suggestion {
+	dirPart, prefix := "", arg
+	if i := strings.LastIndex(arg, "/"); i >= 0 {
+		dirPart, prefix = arg[:i+1], arg[i+1:]
+	}
+	dir := ExpandPath(dirPart, workDir)
+	if dirPart == "" {
+		dir = workDir
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var dirs, files []suggestion
+	low := strings.ToLower(prefix)
+	for _, e := range entries {
+		name := e.Name()
+		if strings.HasPrefix(name, ".") && !strings.HasPrefix(prefix, ".") {
+			continue // ocultos solo si se piden
+		}
+		if !strings.HasPrefix(strings.ToLower(name), low) {
+			continue
+		}
+		isDir := e.IsDir()
+		if e.Type()&os.ModeSymlink != 0 {
+			if st, err := os.Stat(filepath.Join(dir, name)); err == nil {
+				isDir = st.IsDir()
+			}
+		}
+		if isDir {
+			dirs = append(dirs, suggestion{label: name + "/", desc: "carpeta", fill: "/adjuntar " + dirPart + name + "/"})
+			continue
+		}
+		desc := ""
+		if info, err := e.Info(); err == nil {
+			desc = humanSize(info.Size())
+		}
+		files = append(files, suggestion{label: name, desc: desc, fill: "/adjuntar " + dirPart + name, run: true})
+	}
+	out := append(dirs, files...)
+	if len(out) > 200 {
+		out = out[:200]
+	}
+	return out
+}
+
+// ExpandPath resuelve "~/" y rutas relativas a la carpeta de trabajo.
+func ExpandPath(p, workDir string) string {
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			p = filepath.Join(home, strings.TrimPrefix(p, "~"))
+		}
+	}
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(workDir, p)
+	}
+	return p
+}
+
+func humanSize(n int64) string {
+	switch {
+	case n < 1024:
+		return fmt.Sprintf("%d B", n)
+	case n < 1024*1024:
+		return fmt.Sprintf("%.0f KB", float64(n)/1024)
+	default:
+		return fmt.Sprintf("%.1f MB", float64(n)/1024/1024)
 	}
 }

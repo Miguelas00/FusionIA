@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -175,5 +177,40 @@ func TestLivePreview(t *testing.T) {
 	next, _ = m.Update(streamMsg{target: "claude:sonnet", text: "otra"})
 	if m = next.(model); m.live != "otra" {
 		t.Fatalf("al cambiar de IA debería empezar de cero: %q", m.live)
+	}
+}
+
+func TestAttachFlow(t *testing.T) {
+	a := testApp(t)
+	os.MkdirAll(filepath.Join(a.WorkDir, "docs"), 0o755)
+	os.WriteFile(filepath.Join(a.WorkDir, "docs", "enunciado.md"), []byte("# Práctica 2"), 0o644)
+	os.WriteFile(filepath.Join(a.WorkDir, ".oculto"), []byte("x"), 0o644)
+	m := newModel(a, "dark", nil, nil)
+	m.welcomed = true
+
+	m = typeText(m, "/adjuntar ")
+	if len(m.sugs) != 1 || m.sugs[0].label != "docs/" {
+		t.Fatalf("debería listar la carpeta (sin ocultos): %+v", m.sugs)
+	}
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter}) // entrar en docs/
+	m = next.(model)
+	if m.input.Value() != "/adjuntar docs/" || len(m.sugs) != 1 || m.sugs[0].label != "enunciado.md" {
+		t.Fatalf("Enter en una carpeta debería abrirla: %q %+v", m.input.Value(), m.sugs)
+	}
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter}) // adjuntar
+	m = next.(model)
+	if len(m.attachments) != 1 || filepath.Base(m.attachments[0]) != "enunciado.md" {
+		t.Fatalf("debería quedar adjuntado: %v", m.attachments)
+	}
+	if !strings.Contains(m.View(), "📎 enunciado.md") {
+		t.Error("el adjunto debería verse encima de la caja")
+	}
+	m = press(m, "/quitar")
+	if len(m.attachments) != 0 {
+		t.Fatal("/quitar debería vaciar los adjuntos")
+	}
+	m = press(m, "/adjuntar no-existe.pdf")
+	if len(m.attachments) != 0 {
+		t.Fatal("no debe adjuntar archivos que no existen")
 	}
 }

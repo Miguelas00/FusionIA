@@ -35,6 +35,8 @@ var (
 	stLive = lipgloss.NewStyle().Border(lipgloss.NormalBorder(), false, false, false, true).
 		BorderForeground(colAccent).PaddingLeft(1).MarginLeft(1)
 
+	stAttach = lipgloss.NewStyle().Foreground(colAccent)
+
 	// Menú de / y @
 	stMenu   = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colDim).Padding(0, 1)
 	stSug    = lipgloss.NewStyle().Foreground(colAccent)

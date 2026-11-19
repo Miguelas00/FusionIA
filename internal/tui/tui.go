@@ -7,6 +7,9 @@ package tui
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -125,6 +128,8 @@ type model struct {
 
 	history []string
 	histIdx int
+
+	attachments []string // rutas absolutas para el próximo mensaje
 }
 
 func newModel(a *app.App, mdStyle string, b *bridge, convs *conversation.Store) model {
@@ -292,7 +297,7 @@ func (m *model) afterInputChange() {
 		}
 	}
 	prev := len(m.sugs)
-	m.sugs = suggestionsFor(v, m.app.Targets(), m.recent)
+	m.sugs = suggestionsFor(v, m.app.Targets(), m.recent, m.app.WorkDir)
 	if len(m.sugs) != prev || m.sugIdx >= len(m.sugs) {
 		m.sugIdx = 0
 	}
@@ -320,10 +325,14 @@ func (m model) handleEnter() (tea.Model, tea.Cmd) {
 // submit decide y lanza una tarea, con la memoria de la conversación.
 func (m model) submit(text string) (tea.Model, tea.Cmd) {
 	echo := "\n" + stUser.Render("› ") + text
-	task, err := app.Prepare(text, nil, m.forced)
+	if len(m.attachments) > 0 {
+		echo += "\n" + stDim.Render("  📎 "+attachmentNames(m.attachments))
+	}
+	task, err := app.Prepare(text, m.attachments, m.forced)
 	if err != nil {
 		return m, tea.Println(m.wrap(echo + "\n" + stErr.Render("  ✗ "+err.Error()) + "\n"))
 	}
+	m.attachments = nil // van con este mensaje; la IA los recuerda en su sesión
 	if last := m.conv.LastTarget(); last != "" {
 		if t, err := config.ParseTarget(last); err == nil {
 			task.Prefer = &t
@@ -379,7 +388,11 @@ func (m model) handleResult(r resultMsg) (tea.Model, tea.Cmd) {
 	m.calls++
 	m.lastTarget = res.Target.String()
 
-	m.conv.AddExchange(r.task.Prompt, res.Text, res.Target.String(), res.Target.Provider, res.SessionID, tokens)
+	userText := r.task.Prompt
+	if len(r.task.Files) > 0 {
+		userText += "\n[adjuntos: " + attachmentNames(r.task.Files) + "]"
+	}
+	m.conv.AddExchange(userText, res.Text, res.Target.String(), res.Target.Provider, res.SessionID, tokens)
 	var warn string
 	if m.convs != nil {
 		if err := m.convs.Save(m.conv); err != nil {
@@ -421,6 +434,28 @@ func (m model) runCommand(name, arg string) (tea.Model, tea.Cmd) {
 		}
 		m.conv, m.lastTarget = c, c.LastTarget()
 		return m, tea.Println(m.wrap(echo) + "\n" + m.transcript())
+	case "adjuntar":
+		if arg == "" {
+			return out(stDim.Render("  Escribe /adjuntar y elige un archivo del menú (o escribe su ruta)."))
+		}
+		p := ExpandPath(arg, m.app.WorkDir)
+		st, err := os.Stat(p)
+		if err != nil {
+			return out(stErr.Render("  ✗ no encuentro ese archivo: " + arg))
+		}
+		if st.IsDir() {
+			return out(stErr.Render("  ✗ es una carpeta: elige un archivo de dentro"))
+		}
+		if !slices.Contains(m.attachments, p) {
+			m.attachments = append(m.attachments, p)
+		}
+		return out(stOK.Render("  📎 Adjuntado: ") + filepath.Base(p) + stDim.Render(" ("+humanSize(st.Size())+") · se enviará con tu próximo mensaje"))
+	case "quitar":
+		if len(m.attachments) == 0 {
+			return out(stDim.Render("  No hay archivos adjuntos."))
+		}
+		m.attachments = nil
+		return out(stOK.Render("  Adjuntos quitados."))
 	case "auto":
 		m.forced = nil
 		return out(stOK.Render("  Modo automático: Batuta elige la IA en cada mensaje."))
@@ -571,7 +606,13 @@ func (m model) View() string {
 		parts = append(parts, m.renderSuggestions(w))
 	}
 
-	// 3. Barra de estado: modo y conversación a la izquierda, IA a la derecha.
+	// 3. Archivos adjuntos pendientes
+	if len(m.attachments) > 0 {
+		parts = append(parts, " "+stAttach.Render("📎 "+attachmentNames(m.attachments))+
+			stDim.Render("  · se envían con tu próximo mensaje · /quitar"))
+	}
+
+	// 4. Barra de estado: modo y conversación a la izquierda, IA a la derecha.
 	mode := stBadgeAuto.Render("AUTO")
 	if m.forced != nil {
 		mode = stBadgeManual.Render("MANUAL")
@@ -592,7 +633,7 @@ func (m model) View() string {
 	}
 	parts = append(parts, leftInfo+strings.Repeat(" ", gap)+right)
 
-	// 4. Caja de texto, abajo del todo.
+	// 5. Caja de texto, abajo del todo.
 	box := stInput
 	if m.busy {
 		box = stInputB
@@ -707,6 +748,15 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return string(r[:max(1, n-1)]) + "…"
+}
+
+// attachmentNames: "enunciado.pdf, apuntes.md".
+func attachmentNames(paths []string) string {
+	names := make([]string, len(paths))
+	for i, p := range paths {
+		names[i] = filepath.Base(p)
+	}
+	return strings.Join(names, ", ")
 }
 
 // thousands formatea 12345 → "12.345".

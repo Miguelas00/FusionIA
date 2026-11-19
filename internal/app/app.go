@@ -80,6 +80,7 @@ type Task struct {
 	FullPrompt string         // con la lista de adjuntos
 	Forced     *config.Target // destino forzado (nil = automático)
 	FileBytes  int64
+	Files      []string // rutas absolutas de los adjuntos
 	Dirs       []string // carpetas de los adjuntos
 	ReadOnly   bool
 	Prefer     *config.Target // IA de la conversación en curso (para seguimientos)
@@ -106,12 +107,16 @@ func Prepare(prompt string, files []string, forced *config.Target) (Task, error)
 		if err != nil {
 			return t, fmt.Errorf("no se puede leer el adjunto: %w", err)
 		}
+		if st.IsDir() {
+			return t, fmt.Errorf("%s es una carpeta: adjunta archivos", f)
+		}
 		t.FileBytes += st.Size()
 		abs = append(abs, p)
 		if d := filepath.Dir(p); !slices.Contains(t.Dirs, d) {
 			t.Dirs = append(t.Dirs, d)
 		}
 	}
+	t.Files = abs
 	t.FullPrompt = t.Prompt
 	if len(abs) > 0 {
 		t.FullPrompt += "\n\nArchivos adjuntos (léelos tú directamente desde el disco):\n- " + strings.Join(abs, "\n- ")
