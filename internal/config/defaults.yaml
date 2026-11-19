@@ -1,0 +1,48 @@
+# Configuración por defecto de Batuta.
+#
+# Copia lo que quieras cambiar a:
+#   ~/.config/batuta/config.yaml   (global)
+#   .batuta/config.yaml            (solo en un proyecto)
+# El archivo más específico gana. Las reglas de tus archivos se evalúan
+# ANTES que estas.
+#
+# Destinos: "proveedor" o "proveedor:modelo"
+#   claude:opus | claude:sonnet | claude:haiku
+#   agy:gemini-3.8-flash-{high,medium,low} | agy:claude-sonnet-4-6
+#   agy:claude-opus-4-6-thinking | agy:gpt-oss-120b-medium
+
+# Cadena de último recurso si ninguna regla encaja (se prueba en orden).
+default: [claude:sonnet, agy:claude-sonnet-4-6, agy:gemini-3.8-flash-medium]
+
+# Tiempo que un destino se considera "sin cuota" tras un error de límite.
+quota_cooldown: 1h
+
+# Proveedores que no quieres usar nunca (p.ej. [agy]).
+disabled: []
+
+# Reglas en orden: la primera que encaja da la cadena de destinos.
+# Tipos de tarea: read (leer/resumir), plan, code, review, simple, general
+rules:
+  - name: entrada-enorme
+    when: {min_input_tokens: 150000}
+    use: [agy:gemini-3.8-flash-high, claude:sonnet]
+
+  - name: leer-resumir
+    when: {kind: [read]}
+    use: [agy:gemini-3.8-flash-medium, claude:haiku]
+
+  - name: tarea-simple
+    when: {kind: [simple]}
+    use: [claude:haiku, agy:gemini-3.8-flash-low]
+
+  - name: planificar
+    when: {kind: [plan]}
+    use: [claude:opus, agy:claude-opus-4-6-thinking, claude:sonnet]
+
+  - name: programar
+    when: {kind: [code]}
+    use: [claude:sonnet, agy:claude-sonnet-4-6, claude:opus]
+
+  - name: revisar
+    when: {kind: [review]}
+    use: [agy:gemini-3.8-flash-high, claude:sonnet]

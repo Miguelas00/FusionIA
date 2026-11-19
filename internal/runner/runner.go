@@ -1,0 +1,90 @@
+// Package runner ejecuta una decisión del router: prueba los destinos de la
+// cadena en orden, salta al siguiente si uno se queda sin cuota y registra
+// el uso de cada intento.
+package runner
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/Miguelas00/FusionIA/internal/config"
+	"github.com/Miguelas00/FusionIA/internal/provider"
+	"github.com/Miguelas00/FusionIA/internal/router"
+	"github.com/Miguelas00/FusionIA/internal/usage"
+)
+
+// Runner ejecuta tareas con fallback.
+type Runner struct {
+	Providers map[string]provider.Provider
+	Store     *usage.Store // puede ser nil (no registra)
+	Cooldown  time.Duration
+	// OnFallback se llama cuando un destino falla (cuota, sesión, no instalada)
+	// y se pasa al siguiente.
+	OnFallback func(from config.Target, err error)
+}
+
+// Result es la respuesta y el destino que la dio.
+type Result struct {
+	*provider.Response
+	Target   config.Target
+	Attempts int
+}
+
+// Run ejecuta la tarea siguiendo la cadena de la decisión.
+func (r *Runner) Run(ctx context.Context, d router.Decision, req provider.Request) (*Result, error) {
+	var lastErr error
+	for i, t := range d.Chain {
+		p, ok := r.Providers[t.Provider]
+		if !ok {
+			lastErr = fmt.Errorf("%s: %w", t.Provider, provider.ErrNotInstalled)
+			continue
+		}
+		req.Model = t.Model
+		resp, err := p.Run(ctx, req)
+		r.record(t, d, resp, err)
+		if err == nil {
+			return &Result{Response: resp, Target: t, Attempts: i + 1}, nil
+		}
+		if ctx.Err() != nil {
+			return nil, err
+		}
+		lastErr = err
+		switch {
+		case errors.Is(err, provider.ErrQuota):
+			if r.Store != nil {
+				_ = r.Store.MarkExhausted(t, r.Cooldown)
+			}
+		case errors.Is(err, provider.ErrNotInstalled), errors.Is(err, provider.ErrAuth):
+			// Esta IA no se puede usar ahora mismo: pasar a la siguiente.
+		default:
+			// Error "normal" (prompt inválido, fallo de la CLI...): no tiene
+			// sentido gastar cuota de otra IA repitiendo lo mismo.
+			return nil, err
+		}
+		if d.Forced {
+			return nil, err // el usuario eligió este destino: no cambiamos por él
+		}
+		if i+1 < len(d.Chain) && r.OnFallback != nil {
+			r.OnFallback(t, err)
+		}
+	}
+	return nil, fmt.Errorf("ningún destino pudo completar la tarea: %w", lastErr)
+}
+
+func (r *Runner) record(t config.Target, d router.Decision, resp *provider.Response, err error) {
+	if r.Store == nil {
+		return
+	}
+	e := usage.Entry{Target: t.String(), Kind: string(d.Kind), Rule: d.Rule, OK: err == nil}
+	if err != nil {
+		e.Error = err.Error()
+	}
+	if resp != nil {
+		e.Model = resp.Model
+		e.Tokens = resp.Usage.Total()
+		e.DurationMS = resp.Duration.Milliseconds()
+	}
+	_ = r.Store.Record(e)
+}

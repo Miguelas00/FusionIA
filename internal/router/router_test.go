@@ -1,0 +1,134 @@
+package router
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Miguelas00/FusionIA/internal/config"
+)
+
+func TestClassify(t *testing.T) {
+	cases := []struct {
+		prompt string
+		want   Kind
+	}{
+		{"Resume este documento en 5 puntos", KindRead},
+		{"Léete la documentación de la API y extrae los endpoints importantes", KindRead},
+		{"Planifica cómo implementar el login con OAuth", KindPlan},
+		{"Diseña la arquitectura del backend", KindPlan},
+		{"Implementa la función parseConfig y añade tests", KindCode},
+		{"Arregla el bug del login que falla al refrescar el token", KindCode},
+		{"Revisa este código y dime qué mejorarías", KindReview},
+		{"Traduce al inglés: hola mundo", KindSimple},
+		{"¿Qué hora es en Tokio?", KindSimple},
+		{"Cuéntame la historia de Roma desde su fundación hasta la caída del imperio de occidente con detalle", KindGeneral},
+	}
+	for _, c := range cases {
+		if got, kw := Classify(c.prompt); got != c.want {
+			t.Errorf("Classify(%q) = %s %v; quiero %s", c.prompt, got, kw, c.want)
+		}
+	}
+}
+
+func TestParseOverride(t *testing.T) {
+	cases := []struct {
+		in, prov, model, rest string
+	}{
+		{"@claude hola", "claude", "", "hola"},
+		{"@agy:gemini-3.8-flash-low resume esto", "agy", "gemini-3.8-flash-low", "resume esto"},
+		{"  @claude:opus   planifica", "claude", "opus", "planifica"},
+		{"escribe a pepe@correo.com", "", "", "escribe a pepe@correo.com"},
+		{"@ hola", "", "", "@ hola"},
+	}
+	for _, c := range cases {
+		tgt, rest := ParseOverride(c.in)
+		gotP, gotM := "", ""
+		if tgt != nil {
+			gotP, gotM = tgt.Provider, tgt.Model
+		}
+		if gotP != c.prov || gotM != c.model || rest != c.rest {
+			t.Errorf("ParseOverride(%q) = %q,%q,%q", c.in, gotP, gotM, rest)
+		}
+	}
+}
+
+type fakeQuota map[string]bool
+
+func (f fakeQuota) ExhaustedUntil(t config.Target) (time.Time, bool) {
+	if f[t.String()] || f[t.Provider] {
+		return time.Now().Add(time.Hour), true
+	}
+	return time.Time{}, false
+}
+
+func newRouter(t *testing.T, q fakeQuota, installed map[string]bool, extra string) *Router {
+	t.Helper()
+	cfg, err := config.Parse(config.DefaultsYAML())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if extra != "" {
+		over, err := config.Parse([]byte(extra))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg = config.Merge(cfg, over)
+	}
+	if installed == nil {
+		installed = map[string]bool{"claude": true, "agy": true}
+	}
+	return &Router{Cfg: cfg, Quota: q, Installed: installed}
+}
+
+func TestRoute(t *testing.T) {
+	cases := []struct {
+		name      string
+		in        Input
+		quota     fakeQuota
+		installed map[string]bool
+		extra     string
+		first     string
+		rule      string
+	}{
+		{name: "planificar → opus", in: Input{Prompt: "Planifica la migración a Postgres"}, first: "claude:opus", rule: "planificar"},
+		{name: "resumir → gemini", in: Input{Prompt: "Resume este informe"}, first: "agy:gemini-3.8-flash-medium", rule: "leer-resumir"},
+		{name: "corta → haiku", in: Input{Prompt: "¿Capital de Francia?"}, first: "claude:haiku", rule: "tarea-simple"},
+		{name: "entrada enorme gana a todo", in: Input{Prompt: "Planifica a partir de esto", FileBytes: 1 << 20}, first: "agy:gemini-3.8-flash-high", rule: "entrada-enorme"},
+		{name: "claude sin cuota → claude vía agy", in: Input{Prompt: "Implementa el endpoint de usuarios"}, quota: fakeQuota{"claude": true}, first: "agy:claude-sonnet-4-6", rule: "programar"},
+		{name: "agy no instalado", in: Input{Prompt: "Resume este informe"}, installed: map[string]bool{"claude": true, "agy": false}, first: "claude:haiku", rule: "leer-resumir"},
+		{name: "agy desactivado", in: Input{Prompt: "Resume este informe"}, extra: "disabled: [agy]", first: "claude:haiku", rule: "leer-resumir"},
+		{name: "regla del usuario manda", in: Input{Prompt: "Implementa X"}, extra: "rules: [{name: mia, when: {kind: [code]}, use: [claude:opus]}]", first: "claude:opus", rule: "mia"},
+		{name: "forzado", in: Input{Prompt: "Resume", Forced: &config.Target{Provider: "claude", Model: "opus"}}, first: "claude:opus", rule: "forzado"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRouter(t, c.quota, c.installed, c.extra)
+			d, err := r.Route(c.in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d.Chain[0].String() != c.first || d.Rule != c.rule {
+				t.Fatalf("primero=%s regla=%s; quiero %s / %s\n%s", d.Chain[0], d.Rule, c.first, c.rule, d.Explain())
+			}
+		})
+	}
+}
+
+func TestRouteAllExhaustedStillTries(t *testing.T) {
+	r := newRouter(t, fakeQuota{"claude": true, "agy": true}, nil, "")
+	d, err := r.Route(Input{Prompt: "Implementa X"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Chain) == 0 || !strings.Contains(d.Explain(), "sin cuota") {
+		t.Fatalf("debería intentar igualmente y explicarlo:\n%s", d.Explain())
+	}
+}
+
+func TestRouteForcedUnknown(t *testing.T) {
+	r := newRouter(t, nil, nil, "")
+	if _, err := r.Route(Input{Prompt: "x", Forced: &config.Target{Provider: "openai"}}); err == nil {
+		t.Error("esperaba error con proveedor desconocido")
+	}
+}

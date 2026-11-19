@@ -48,6 +48,9 @@ func (c *Claude) Run(ctx context.Context, req provider.Request) (*provider.Respo
 	if req.ReadOnly {
 		args = append(args, "--permission-mode", "plan")
 	}
+	for _, d := range req.AddDirs {
+		args = append(args, "--add-dir", d)
+	}
 
 	start := time.Now()
 	out, err := provider.Exec(ctx, req.WorkDir, req.Prompt, bin, args...)

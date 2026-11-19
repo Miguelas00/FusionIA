@@ -56,3 +56,12 @@ func TestAgyParseModels(t *testing.T) {
 		t.Fatalf("modelos inesperados: %+v", m)
 	}
 }
+
+func TestIsAuthMessage(t *testing.T) {
+	if !provider.IsAuthMessage("Authentication required. Please visit the URL to log in") {
+		t.Error("debería detectar el mensaje de agy")
+	}
+	if provider.IsAuthMessage("rate limit exceeded") {
+		t.Error("no es un mensaje de sesión")
+	}
+}
