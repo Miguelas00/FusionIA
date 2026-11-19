@@ -190,7 +190,7 @@ func (m model) reviewView(w int) string {
 	rows = append(rows, title, "")
 	for i, s := range p.Steps {
 		marks := ""
-		if s.Files {
+		if s.Files && len(p.Files) > 0 {
 			marks += " 📎"
 		}
 		if s.Edits {
