@@ -61,6 +61,7 @@ compartir cuentas ni ofrecerlo como servicio en la nube con suscripciones ajenas
 | Integración con IAs | Ejecutar CLIs oficiales en modo no interactivo con salida JSON | Cumple ToS, no depende de APIs, parseo fiable. |
 | Proveedores iniciales | `claude` (Claude Code) y `agy` (Antigravity) | Son las suscripciones que tenemos. Gemini CLI no se usa por ahora. |
 | Unidad de routing | **(proveedor, modelo)** | `agy` también da Claude Sonnet/Opus con la cuota de Google → si se agota Claude Code, se puede seguir con Claude vía agy. |
+| Estrategia de reparto | **Gemini Flash para todo salvo planificar (Opus) y programar (Sonnet)**; plan B de Claude = Gemini | Flash tiene cuota de sobra y menos coste fijo por llamada; Claude Pro es justo y su cuota es de toda la cuenta. Claude/GPT-OSS de agy no tienen cuota en nuestro plan → desactivados por defecto. |
 | Router v1 | **Reglas por palabras clave + tamaño de entrada**, sin llamar a ninguna IA para decidir | Decidir no gasta cuota y es predecible. Las reglas viven en YAML y el usuario las cambia. |
 | Estado de cuotas y uso | **Global** en `~/.local/state/batuta/` (`quota.json`, `usage.jsonl`), no por proyecto | Las cuotas son de la cuenta, no del proyecto. `BATUTA_STATE_DIR` lo cambia (tests/demos). |
 | Cuota de Claude | Por **cuenta** (si se agota, todos sus modelos); en agy, por **modelo** | Así funciona cada suscripción. Configurable en `internal/usage` (`accountWide`). |
@@ -193,8 +194,8 @@ No empezar la fase 2 (TUI) hasta que se apruebe y se haga merge.
 - En agy la cuota se agota **por modelo** (verificado: sin cuota en un modelo, `gemini-3.8-flash-low` seguía funcionando).
 - Límites de agy: ventana de **5 horas** + límite **semanal**, por familia de modelo. La app muestra el % restante
   (2026-11-19: Gemini Flash ~99 % libre; Claude y Opus de agy agotados). Idea fase 4: leer ese % automáticamente.
-- `disabled` acepta proveedores enteros o modelos concretos (`agy:claude-sonnet-4-6`). Pablo los tiene
-  desactivados en su `~/.config/batuta/config.yaml` (no está en el repo).
+- `disabled` acepta proveedores enteros o modelos concretos; `enabled` los reactiva desde la config personal.
+  Claude, Opus y GPT-OSS de agy vienen desactivados por defecto (sin cuota en nuestro plan).
 
 ---
 
@@ -224,6 +225,8 @@ Requisitos: tener `claude` y/o `agy` instalados **y con sesión iniciada**.
 
 ## 9. Bitácora
 
+- **2026-11-19** — Nuevo reparto optimizado: Gemini Flash (low/medium/high según tarea) para todo salvo
+  planificar (claude:opus) y programar (claude:sonnet); Claude/GPT-OSS de agy desactivados; `enabled` para reactivar.
 - **2026-11-19** — `disabled` acepta modelos concretos. Claude/Opus de agy desactivados en la config de Pablo.
 - **2026-11-19** — Añadida la **REGLA Nº 1: nunca APIs de pago**, con bloqueo en código y
   verificación de suscripción. Añadido `batuta quota mark`.

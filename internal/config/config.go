@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -76,6 +77,7 @@ type Config struct {
 	Default       []Target      `yaml:"default"`
 	QuotaCooldown time.Duration `yaml:"quota_cooldown"`
 	Disabled      []string      `yaml:"disabled"`
+	Enabled       []string      `yaml:"enabled"` // reactiva algo desactivado en un nivel anterior
 	Rules         []Rule        `yaml:"rules"`
 
 	// Sources son los archivos que se han cargado (para mostrarlos).
@@ -134,7 +136,8 @@ func Parse(data []byte) (*Config, error) {
 // Merge aplica `over` (más específico) sobre `base`:
 //   - reglas de `over` van ANTES (más prioridad)
 //   - default y quota_cooldown se sustituyen si `over` los define
-//   - disabled se suma
+//   - disabled se suma; enabled quita cosas de disabled (p.ej. reactivar
+//     agy:claude-sonnet-4-6 si algún día tiene cuota)
 func Merge(base, over *Config) *Config {
 	out := *base
 	out.Rules = append(append([]Rule{}, over.Rules...), base.Rules...)
@@ -144,7 +147,12 @@ func Merge(base, over *Config) *Config {
 	if over.QuotaCooldown > 0 {
 		out.QuotaCooldown = over.QuotaCooldown
 	}
-	out.Disabled = append(append([]string{}, base.Disabled...), over.Disabled...)
+	out.Disabled = nil
+	for _, d := range append(append([]string{}, base.Disabled...), over.Disabled...) {
+		if !slices.Contains(over.Enabled, d) && !slices.Contains(out.Disabled, d) {
+			out.Disabled = append(out.Disabled, d)
+		}
+	}
 	out.Sources = append([]string{}, base.Sources...)
 	return &out
 }

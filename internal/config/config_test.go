@@ -79,3 +79,11 @@ func TestLoadProject(t *testing.T) {
 		t.Fatalf("config de proyecto no aplicada: %+v", c)
 	}
 }
+
+func TestEnabledReactivates(t *testing.T) {
+	base, _ := Parse([]byte(`disabled: [agy:x, agy:y]`))
+	over, _ := Parse([]byte(`enabled: [agy:x]`))
+	if m := Merge(base, over); len(m.Disabled) != 1 || m.Disabled[0] != "agy:y" {
+		t.Fatalf("enabled debería reactivar agy:x: %v", m.Disabled)
+	}
+}

@@ -93,12 +93,14 @@ func TestRoute(t *testing.T) {
 	}{
 		{name: "planificar → opus", in: Input{Prompt: "Planifica la migración a Postgres"}, first: "claude:opus", rule: "planificar"},
 		{name: "resumir → gemini", in: Input{Prompt: "Resume este informe"}, first: "agy:gemini-3.8-flash-medium", rule: "leer-resumir"},
-		{name: "corta → haiku", in: Input{Prompt: "¿Capital de Francia?"}, first: "claude:haiku", rule: "tarea-simple"},
+		{name: "corta → gemini low", in: Input{Prompt: "¿Capital de Francia?"}, first: "agy:gemini-3.8-flash-low", rule: "tarea-simple"},
 		{name: "entrada enorme gana a todo", in: Input{Prompt: "Planifica a partir de esto", FileBytes: 1 << 20}, first: "agy:gemini-3.8-flash-high", rule: "entrada-enorme"},
-		{name: "claude sin cuota → claude vía agy", in: Input{Prompt: "Implementa el endpoint de usuarios"}, quota: fakeQuota{"claude": true}, first: "agy:claude-sonnet-4-6", rule: "programar"},
+		{name: "claude sin cuota → gemini high", in: Input{Prompt: "Implementa el endpoint de usuarios"}, quota: fakeQuota{"claude": true}, first: "agy:gemini-3.8-flash-high", rule: "programar"},
+		{name: "general → gemini medium", in: Input{Prompt: "Cuéntame la historia de Roma desde su fundación hasta la caída del imperio de occidente con detalle"}, first: "agy:gemini-3.8-flash-medium", rule: "por defecto"},
+		{name: "programar → sonnet", in: Input{Prompt: "Implementa el endpoint de usuarios"}, first: "claude:sonnet", rule: "programar"},
 		{name: "agy no instalado", in: Input{Prompt: "Resume este informe"}, installed: map[string]bool{"claude": true, "agy": false}, first: "claude:haiku", rule: "leer-resumir"},
 		{name: "agy desactivado", in: Input{Prompt: "Resume este informe"}, extra: "disabled: [agy]", first: "claude:haiku", rule: "leer-resumir"},
-		{name: "modelo concreto desactivado", in: Input{Prompt: "Implementa X"}, quota: fakeQuota{"claude": true}, extra: "disabled: [agy:claude-sonnet-4-6]", first: "agy:gemini-3.8-flash-medium", rule: "programar"},
+		{name: "modelo concreto desactivado", in: Input{Prompt: "Implementa X"}, quota: fakeQuota{"claude": true}, extra: "disabled: [agy:gemini-3.8-flash-high]", first: "agy:gemini-3.8-flash-medium", rule: "programar"},
 		{name: "regla del usuario manda", in: Input{Prompt: "Implementa X"}, extra: "rules: [{name: mia, when: {kind: [code]}, use: [claude:opus]}]", first: "claude:opus", rule: "mia"},
 		{name: "forzado", in: Input{Prompt: "Resume", Forced: &config.Target{Provider: "claude", Model: "opus"}}, first: "claude:opus", rule: "forzado"},
 	}
@@ -131,5 +133,20 @@ func TestRouteForcedUnknown(t *testing.T) {
 	r := newRouter(t, nil, nil, "")
 	if _, err := r.Route(Input{Prompt: "x", Forced: &config.Target{Provider: "openai"}}); err == nil {
 		t.Error("esperaba error con proveedor desconocido")
+	}
+}
+
+func TestDefaultsNeverUseAgyWithoutQuota(t *testing.T) {
+	r := newRouter(t, nil, nil, "")
+	for _, p := range []string{"Planifica X", "Implementa X", "Resume X", "Revisa X", "hola", "Cuéntame algo largo sobre muchas cosas distintas que se me ocurren ahora mismo"} {
+		d, err := r.Route(Input{Prompt: p})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tg := range d.Chain {
+			if tg.Provider == "agy" && !strings.HasPrefix(tg.Model, "gemini-") {
+				t.Errorf("%q usaría %s (sin cuota en nuestro plan)", p, tg)
+			}
+		}
 	}
 }
