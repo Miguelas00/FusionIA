@@ -39,17 +39,35 @@ type flowDoneMsg struct {
 
 // stepState es el estado de un paso durante la ejecución.
 type stepState struct {
-	status string // "pendiente", "en curso", "hecho", "error"
-	target string
-	tokens int
-	dur    time.Duration
+	status   string // "pendiente", "en curso", "hecho", "error"
+	target   string
+	tokens   int
+	dur      time.Duration
+	started  time.Time
+	activity string
+	live     string
 }
 
-// flowRun es un plan en ejecución.
+// flowRun es un plan en ejecución (varios pasos pueden ir a la vez).
 type flowRun struct {
-	plan    *orchestrator.Plan
-	states  []stepState
-	current int
+	plan     *orchestrator.Plan
+	states   []stepState
+	lastLive int // paso que escribió lo último (para la vista previa)
+}
+
+func (fr *flowRun) onStream(msg streamMsg) {
+	st := &fr.states[msg.step-1]
+	if msg.target != st.target { // fallback a otra IA: empezar de cero
+		st.target, st.live = msg.target, ""
+	}
+	if msg.text != "" {
+		st.live += msg.text
+		st.activity = "escribiendo"
+		fr.lastLive = msg.step - 1
+	}
+	if msg.activity != "" {
+		st.activity = msg.activity
+	}
 }
 
 // --- crear planes ---
@@ -216,7 +234,7 @@ func (m model) reviewView(w int) string {
 func (m model) executePlan() (tea.Model, tea.Cmd) {
 	p := m.review
 	m.review = nil
-	fr := &flowRun{plan: p, states: make([]stepState, len(p.Steps)), current: -1}
+	fr := &flowRun{plan: p, states: make([]stepState, len(p.Steps)), lastLive: -1}
 	for i, s := range p.Steps {
 		fr.states[i] = stepState{status: "pendiente", target: s.Target().String()}
 	}
@@ -230,7 +248,7 @@ func (m model) executePlan() (tea.Model, tea.Cmd) {
 		r, err := orchestrator.Execute(ctx, a, p, orchestrator.Hooks{
 			OnStepStart: func(i int, _ *orchestrator.Step) { b.send(stepStartMsg{i: i}) },
 			OnEvent: func(i int, t config.Target, e provider.Event) {
-				b.send(streamMsg{target: t.String(), text: e.Text, activity: e.Activity})
+				b.send(streamMsg{target: t.String(), text: e.Text, activity: e.Activity, step: i + 1})
 			},
 			OnFallback: func(i int, from config.Target, err error) {
 				b.send(fallbackMsg{text: fmt.Sprintf("%s %s → pruebo el siguiente", from, app.FallbackReason(from, err))})
@@ -247,10 +265,8 @@ func (m model) handleStepStart(msg stepStartMsg) (tea.Model, tea.Cmd) {
 	if m.flow == nil {
 		return m, nil
 	}
-	m.flow.current = msg.i
-	m.flow.states[msg.i].status = "en curso"
-	m.busyTarget, m.live, m.activity = m.flow.states[msg.i].target, "", "pensando"
-	m.started = time.Now()
+	st := &m.flow.states[msg.i]
+	st.status, st.started, st.activity = "en curso", time.Now(), "pensando"
 	return m, nil
 }
 
@@ -266,7 +282,7 @@ func (m model) handleStepDone(msg stepDoneMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Println(m.wrap(stErr.Render("  ✗ " + n + " " + s.Title + ": " + msg.r.Err.Error())))
 	}
 	res := msg.r.Res
-	st.status, st.target = "hecho", res.Target.String()
+	st.status, st.target, st.live = "hecho", res.Target.String(), ""
 	st.tokens, st.dur = res.Usage.Total(), res.Duration
 	m.sessionTokens += st.tokens
 	m.byTarget[st.target] += st.tokens
@@ -351,17 +367,18 @@ func (m model) flowView(w int) string {
 		case "hecho":
 			info += stDim.Render(fmt.Sprintf(" · %s tokens · %s", thousands(st.tokens), st.dur.Round(time.Second)))
 		case "en curso":
-			act := m.activity
+			act := st.activity
 			if act == "" {
 				act = "trabajando"
 			}
-			info += stDim.Render(fmt.Sprintf(" · %s… %s", act, time.Since(m.started).Round(time.Second)))
+			info += stDim.Render(fmt.Sprintf(" · %s… %s", act, time.Since(st.started).Round(time.Second)))
 		}
 		rows = append(rows, fmt.Sprintf("%s %s  %s", icon, style.Render(pad(fmt.Sprintf("%d. %s", i+1, truncate(s.Title, 34)), 38)), info))
 	}
 	panel := stPlan.Width(w - 2).Render(strings.Join(rows, "\n") + "\n" + stDim.Render("Esc para cancelar"))
-	if m.live != "" {
-		return m.livePreview(w) + "\n" + panel
+	if fr.lastLive >= 0 && fr.states[fr.lastLive].status == "en curso" && fr.states[fr.lastLive].live != "" {
+		title := stDim.Render(fmt.Sprintf(" %d. %s:", fr.lastLive+1, fr.plan.Steps[fr.lastLive].Title))
+		return title + "\n" + previewBox(fr.states[fr.lastLive].live, w) + "\n" + panel
 	}
 	return panel
 }

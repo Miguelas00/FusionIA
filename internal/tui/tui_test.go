@@ -249,3 +249,25 @@ func TestFlowReviewScreen(t *testing.T) {
 		t.Fatal("Esc debería cancelar el plan")
 	}
 }
+
+func TestParallelStepsInFlowView(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	m := newModel(testApp(t), "dark", nil, nil)
+	m.welcomed = true
+	m = press(m, "/flujo investigar La historia de internet")
+	p := m.review
+	m.review = nil
+	m.flow = &flowRun{plan: p, states: make([]stepState, len(p.Steps)), lastLive: -1}
+	m.busy = true
+	for i := range p.Steps {
+		next, _ := m.Update(stepStartMsg{i: i})
+		m = next.(model)
+	}
+	next, _ := m.Update(streamMsg{step: 1, target: p.Steps[0].Target().String(), text: "notas del paso uno"})
+	next, _ = next.(model).Update(streamMsg{step: 2, target: p.Steps[1].Target().String(), activity: "buscando en internet"})
+	m = next.(model)
+	v := m.View()
+	if !strings.Contains(v, "notas del paso uno") || !strings.Contains(v, "buscando en internet") || strings.Count(v, "escribiendo") != 1 {
+		t.Fatalf("cada paso debería mostrar su propio estado:\n%s", v)
+	}
+}

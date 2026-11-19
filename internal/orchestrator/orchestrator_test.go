@@ -2,11 +2,13 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Miguelas00/FusionIA/internal/app"
 	"github.com/Miguelas00/FusionIA/internal/config"
@@ -171,5 +173,78 @@ func TestEditsOnlyWhenStepAllows(t *testing.T) {
 func TestSlug(t *testing.T) {
 	if s := slug("Haz la memoria de la Práctica 3!!"); s != "haz-la-memoria-de-la-practica-3" {
 		t.Errorf("slug = %q", s)
+	}
+}
+
+// barrierAI solo responde cuando le han llegado `want` llamadas a la vez
+// (prueba que los pasos independientes van en paralelo).
+type barrierAI struct {
+	fakeAI
+	want    int
+	arrived chan struct{}
+	fail    string // si la tarea contiene esto, falla
+}
+
+func (b *barrierAI) Run(ctx context.Context, req provider.Request) (*provider.Response, error) {
+	if b.fail != "" && strings.Contains(req.Prompt, b.fail) {
+		return nil, errors.New("fallo simulado")
+	}
+	b.arrived <- struct{}{}
+	select {
+	case <-time.After(3 * time.Second):
+		return nil, errors.New("no llegaron en paralelo")
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	default:
+	}
+	for len(b.arrived) < b.want {
+		select {
+		case <-time.After(3 * time.Second):
+			return nil, errors.New("no llegaron en paralelo")
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	return &provider.Response{Provider: b.name, Text: "ok"}, nil
+}
+
+func parallelPlan(a *app.App) *Plan {
+	g := []config.Target{{Provider: "agy", Model: "gemini-3.8-flash-low"}}
+	p := &Plan{Goal: "x", Steps: []*Step{
+		{ID: "a", Title: "A", Kind: router.KindRead, Prompt: "tarea A", Use: g},
+		{ID: "b", Title: "B", Kind: router.KindRead, Prompt: "tarea B", Use: g},
+		{ID: "c", Title: "C", Kind: router.KindRead, Prompt: "tarea C", Use: g, Needs: []string{"a", "b"}},
+	}}
+	p.Validate()
+	p.Assign(a.Router)
+	return p
+}
+
+func TestIndependentStepsRunInParallel(t *testing.T) {
+	a, _, _ := testApp(t)
+	b := &barrierAI{fakeAI: fakeAI{name: "agy"}, want: 2, arrived: make(chan struct{}, 10)}
+	a.Providers["agy"] = b
+	run, err := Execute(context.Background(), a, parallelPlan(a), Hooks{})
+	if err != nil {
+		t.Fatalf("A y B deberían ir en paralelo y luego C: %v", err)
+	}
+	if len(run.Results) != 3 || run.Results[2].Step.ID != "c" {
+		t.Fatalf("resultados en orden del plan: %+v", run.Results)
+	}
+}
+
+func TestErrorCancelsTheRest(t *testing.T) {
+	a, _, _ := testApp(t)
+	b := &barrierAI{fakeAI: fakeAI{name: "agy"}, want: 2, arrived: make(chan struct{}, 10), fail: "tarea A"}
+	a.Providers["agy"] = b
+	run, err := Execute(context.Background(), a, parallelPlan(a), Hooks{})
+	if err == nil || !strings.Contains(err.Error(), "«A»") {
+		t.Fatalf("debería fallar por el paso A: %v", err)
+	}
+	for _, r := range run.Results {
+		if r.Step.ID == "c" {
+			t.Fatal("C depende de A: no debe ejecutarse si A falla")
+		}
 	}
 }

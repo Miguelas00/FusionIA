@@ -87,6 +87,7 @@ type streamMsg struct {
 	target   string
 	text     string
 	activity string
+	step     int // 1..N si viene de un paso de un plan; 0 si es chat normal
 }
 
 type modelsMsg struct{ text string }
@@ -194,6 +195,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 
 	case streamMsg:
+		if msg.step > 0 && m.flow != nil {
+			m.flow.onStream(msg)
+			return m, nil
+		}
 		if msg.target != m.busyTarget { // cambió de IA (fallback): empezar de cero
 			m.busyTarget, m.live = msg.target, ""
 		}
@@ -681,9 +686,12 @@ func (m model) View() string {
 
 // livePreview enseña las últimas líneas de la respuesta mientras llega.
 // Al terminar se imprime completa y bien formateada en el historial.
-func (m model) livePreview(w int) string {
+func (m model) livePreview(w int) string { return previewBox(m.live, w) }
+
+// previewBox: últimas líneas de un texto que está llegando.
+func previewBox(live string, w int) string {
 	const maxLines = 12
-	wrapped := lipgloss.NewStyle().Width(max(20, w-4)).Render(strings.TrimRight(m.live, "\n"))
+	wrapped := lipgloss.NewStyle().Width(max(20, w-4)).Render(strings.TrimRight(live, "\n"))
 	lines := strings.Split(wrapped, "\n")
 	if len(lines) > maxLines {
 		lines = append([]string{stDim.Render("…")}, lines[len(lines)-maxLines:]...)
