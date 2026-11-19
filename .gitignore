@@ -2,7 +2,7 @@
 /bin/
 *.exe
 # datos locales de ejecución (caché, uso, sesiones)
-.fusion/
+.batuta/
 # entorno / secretos
 .env
 .env.*

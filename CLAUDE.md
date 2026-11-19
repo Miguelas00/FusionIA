@@ -1,4 +1,4 @@
-# FusionIA
+# Batuta
 
 Lee y mantén actualizado el contexto del proyecto:
 

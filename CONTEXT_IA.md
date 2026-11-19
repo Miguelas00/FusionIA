@@ -1,12 +1,14 @@
-# CONTEXT_IA — Estado, plan y decisiones de FusionIA
+# CONTEXT_IA — Estado, plan y decisiones de Batuta
 
+> **Plan de ataque por fases: [PLAN.md](PLAN.md).**
+>
 > **Léeme primero.** Este archivo es la memoria compartida del proyecto, tanto
 > para nosotros como para cualquier IA que trabaje en el repo. **Actualízalo al
 > terminar cada sesión de trabajo** (sección "Estado actual" + "Bitácora").
 
 ---
 
-## 1. Qué es FusionIA
+## 1. Qué es Batuta
 
 Un orquestador de terminal (estilo Claude Code / agy) que **combina varias IAs
 usando las suscripciones del usuario, no APIs de pago por token**. Ejemplo:
@@ -20,7 +22,7 @@ ejecuta subtareas → otra revisa.
    usuario puede forzar IA/modelo, aprobar el plan o cambiar reglas.
 4. **Extensible**: añadir una IA nueva = escribir un adaptador, nada más.
 
-**Regla de oro legal (términos de servicio)**: FusionIA **solo ejecuta las CLIs
+**Regla de oro legal (términos de servicio)**: Batuta **solo ejecuta las CLIs
 oficiales** (`claude`, `agy`, …) en la máquina del usuario y con su propia sesión.
 **Nunca** extraer tokens OAuth, llamar a endpoints internos, hacer de proxy,
 compartir cuentas ni ofrecerlo como servicio en la nube con suscripciones ajenas.
@@ -32,6 +34,8 @@ Si algún día es SaaS → API keys.
 
 | Decisión | Elección | Motivo |
 |---|---|---|
+| Nombre | **Batuta** (comando `batuta`) | La batuta del director: dirige varias IAs como una orquesta. El repo sigue llamándose FusionIA (renombrarlo es cosa del dueño; GitHub redirige). |
+| Forma de trabajar | **Rama + PR por fase**, demo grabada, visto bueno antes de seguir | El usuario aprueba cada fase; checkpoints visuales a mitad de las fases grandes. Ver PLAN.md. |
 | Lenguaje | **Go** | Binario único sin runtime (fácil de distribuir), rápido, concurrencia nativa (goroutines para varias IAs en paralelo), tipado y memoria segura, biblioteca estándar muy completa. |
 | TUI (fase 2) | **Bubble Tea + Lip Gloss + Bubbles + Glamour** (charmbracelet) | El estándar en Go para TUIs modernas tipo Claude Code / agy; Glamour renderiza markdown. |
 | Versión de Go | Fijada en `mise.toml` (1.27.4) | Mismo toolchain para los dos. |
@@ -53,12 +57,12 @@ Usuario (TUI / CLI)
       │
  ADAPTADORES   claude · agy · (futuro: gemini, codex, ollama…)  → interfaz provider.Provider
       │
- ESPACIO COMPARTIDO  .fusion/: plan, resúmenes, caché, registro de uso
+ ESPACIO COMPARTIDO  .batuta/: plan, resúmenes, caché, registro de uso
 ```
 
 **Ideas clave de ahorro**
 - Pasar **resúmenes**, no textos completos, entre IAs.
-- Compartir por **archivos** en `.fusion/` en vez de reenviar contexto en cada prompt.
+- Compartir por **archivos** en `.batuta/` en vez de reenviar contexto en cada prompt.
 - **Reanudar sesiones** (`--resume` / `--conversation`) en lugar de abrir nuevas.
 - **Caché** por hash (tarea + entradas).
 - **Pocas llamadas**: cada llamada tiene un coste fijo alto (ver §5).
@@ -74,7 +78,7 @@ Usuario (TUI / CLI)
 ## 4. Estructura del repo
 
 ```
-cmd/fusion/main.go              punto de entrada (de momento modo -p y `providers`)
+cmd/batuta/main.go              punto de entrada (de momento modo -p y `providers`)
 internal/provider/provider.go   interfaz Provider + tipos Request/Response/Usage
 internal/provider/exec.go       ejecución segura de CLIs (sin shell, límites)
 internal/provider/claude/       adaptador Claude Code
@@ -85,7 +89,7 @@ CLAUDE.md / AGENTS.md           apuntan aquí para que Claude Code y agy lo lean
 ```
 
 Previsto: `internal/router/`, `internal/orchestrator/`, `internal/config/`,
-`internal/store/` (caché, uso, .fusion/), `internal/tui/`.
+`internal/store/` (caché, uso, .batuta/), `internal/tui/`.
 
 ---
 
@@ -115,12 +119,12 @@ Previsto: `internal/router/`, `internal/orchestrator/`, `internal/config/`,
 ### Fase 1 — MVP de adaptadores (en curso)
 - [x] Interfaz `Provider` + tipos normalizados
 - [x] Adaptador `claude` y adaptador `agy` (probados con llamadas reales)
-- [x] `fusion providers` y `fusion -p "..." -provider X -model Y`
-- [ ] Config (`~/.config/fusion/config.yaml` + `.fusion/config.yaml` del proyecto)
+- [x] `batuta providers` y `batuta -p "..." -provider X -model Y`
+- [ ] Config (`~/.config/batuta/config.yaml` + `.batuta/config.yaml` del proyecto)
 - [ ] Router v1 por reglas (tamaño de entrada, tipo de tarea, preferencias) + explicación
 - [ ] Sintaxis `@proveedor[:modelo]` para forzar
 - [ ] Fallback automático ante `ErrQuota`
-- [ ] Registro de uso por proveedor/modelo en `.fusion/usage.jsonl`
+- [ ] Registro de uso por proveedor/modelo en `.batuta/usage.jsonl`
 
 ### Fase 2 — TUI estilo Claude Code
 - [ ] Bubble Tea: input, historial, render markdown (Glamour), spinner por IA
@@ -129,7 +133,7 @@ Previsto: `internal/router/`, `internal/orchestrator/`, `internal/config/`,
 
 ### Fase 3 — Orquestación
 - [ ] Planificador: dividir petición en pasos (con `--json-schema` para que el plan salga estructurado)
-- [ ] Espacio compartido `.fusion/` (plan.md, resúmenes, artefactos)
+- [ ] Espacio compartido `.batuta/` (plan.md, resúmenes, artefactos)
 - [ ] Flujos predefinidos: `investigar`, `programar`, `documento`, `revisar`
 - [ ] Modo "aprobar plan" y edición de asignaciones antes de ejecutar
 - [ ] Ejecución en paralelo de pasos independientes
@@ -150,7 +154,7 @@ Previsto: `internal/router/`, `internal/orchestrator/`, `internal/config/`,
 **Estado**: Fase 1 a medias. Adaptadores funcionando y testeados. Sin router ni TUI.
 
 **Siguiente paso recomendado**: `internal/config` + `internal/router` (reglas v1)
-y conectar `fusion -p` al router cuando no se pase `-provider`.
+y conectar `batuta -p` al router cuando no se pase `-provider`.
 
 ---
 
@@ -159,9 +163,9 @@ y conectar `fusion -p` al router cuando no se pase `-provider`.
 ```bash
 mise install                    # instala Go fijado en mise.toml
 go test ./...                   # tests
-go build -o bin/fusion ./cmd/fusion
-./bin/fusion providers          # comprueba CLIs y modelos
-./bin/fusion -p "hola" -provider agy -model gemini-3.8-flash-low
+go build -o bin/batuta ./cmd/batuta
+./bin/batuta providers          # comprueba CLIs y modelos
+./bin/batuta -p "hola" -provider agy -model gemini-3.8-flash-low
 ```
 
 Requisitos: tener `claude` y/o `agy` instalados **y con sesión iniciada**.
@@ -177,7 +181,9 @@ Requisitos: tener `claude` y/o `agy` instalados **y con sesión iniciada**.
 
 ## 9. Bitácora
 
+- **2026-11-19** — Elegido el nombre **Batuta**, aprobado el plan de ataque (PLAN.md)
+  y la forma de trabajar (PR por fase + visto bueno).
 - **2026-11-19** — Definida la idea, arquitectura y decisiones (Go, Bubble Tea,
   CLIs oficiales). Verificado el formato JSON de `claude` y `agy`. Implementados
   interfaz `Provider`, ejecución segura, adaptadores `claude` y `agy`, comando
-  `fusion` mínimo y tests de parseo. Todo probado con llamadas reales.
+  `batuta` mínimo y tests de parseo. Todo probado con llamadas reales.

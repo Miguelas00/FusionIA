@@ -1,4 +1,4 @@
-# FusionIA
+# Batuta
 
 Orquestador de terminal que combina varias IAs (Claude Code, Antigravity y más)
 **usando tus suscripciones**, no APIs: cada tarea va a la IA que mejor y más
@@ -13,7 +13,7 @@ barato la hace, de forma automática, y siempre puedes forzar la elección.
 ## Uso
 ```bash
 mise install
-go build -o bin/fusion ./cmd/fusion
-./bin/fusion providers
-./bin/fusion -p "Resume este repo" -provider agy -model gemini-3.8-flash-low
+go build -o bin/batuta ./cmd/batuta
+./bin/batuta providers
+./bin/batuta -p "Resume este repo" -provider agy -model gemini-3.8-flash-low
 ```

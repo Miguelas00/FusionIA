@@ -1,9 +1,9 @@
-// fusion: orquestador de IAs por suscripción (Claude Code, Antigravity...).
+// batuta: orquestador de IAs por suscripción (Claude Code, Antigravity...).
 //
 // Estado actual (fase 1, MVP): modo no interactivo para probar adaptadores.
 //
-//	fusion providers                         # qué CLIs hay y sus modelos
-//	fusion -p "prompt" [-provider agy] [-model gemini-3.8-flash-low] [-json] [-readonly]
+//	batuta providers                         # qué CLIs hay y sus modelos
+//	batuta -p "prompt" [-provider agy] [-model gemini-3.8-flash-low] [-json] [-readonly]
 //
 // La TUI interactiva (estilo Claude Code / agy) llega en la fase 2.
 package main
@@ -48,7 +48,7 @@ func main() {
 	flag.Parse()
 
 	if *prompt == "" {
-		fmt.Fprintln(os.Stderr, "La TUI interactiva aún no existe (fase 2). Usa: fusion -p \"...\" o fusion providers")
+		fmt.Fprintln(os.Stderr, "La TUI interactiva aún no existe (fase 2). Usa: batuta -p \"...\" o batuta providers")
 		flag.Usage()
 		os.Exit(2)
 	}
