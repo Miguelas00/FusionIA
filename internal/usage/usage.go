@@ -42,7 +42,8 @@ type Entry struct {
 	Error      string    `json:"error,omitempty"`
 	Tokens     int       `json:"tokens"`
 	DurationMS int64     `json:"duration_ms"`
-	Light      bool      `json:"light,omitempty"` // modo ligero (sin herramientas)
+	Light      bool      `json:"light,omitempty"`  // modo ligero (sin herramientas)
+	Cached     bool      `json:"cached,omitempty"` // reutilizada de la caché (0 tokens)
 }
 
 // Store gestiona usage.jsonl, quota.json y limits.json.

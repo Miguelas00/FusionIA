@@ -27,8 +27,11 @@ type Request struct {
 	// Light: modo ligero para tareas que son solo texto (traducir, redactar a
 	// partir de lo que va en el prompt…): sin herramientas ni servidores MCP.
 	// En Claude baja el coste fijo por llamada de ~20-34k a ~4k tokens.
-	Light   bool
-	Timeout time.Duration // 0 = sin límite propio (se respeta el ctx)
+	Light bool
+	// Cacheable: se puede reutilizar una respuesta idéntica (pasos de planes).
+	Cacheable bool
+	Files     []string      // adjuntos (solo para la clave de caché; la IA los lee del disco)
+	Timeout   time.Duration // 0 = sin límite propio (se respeta el ctx)
 }
 
 // Usage es el consumo de tokens normalizado entre proveedores.

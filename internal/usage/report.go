@@ -51,6 +51,9 @@ func Report(st Stats, title string, style func(kind, s string) string) string {
 		if a.Light > 0 {
 			line += style("dim", fmt.Sprintf(" · ⚡ %d ligeras", a.Light))
 		}
+		if a.Cached > 0 {
+			line += style("dim", fmt.Sprintf(" · ♻ %d de caché", a.Cached))
+		}
 		if a.Failed > 0 {
 			line += style("dim", fmt.Sprintf(" · %d fallidas", a.Failed))
 		}

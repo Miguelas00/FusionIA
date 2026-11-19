@@ -43,6 +43,10 @@ modo_ligero: true
 # (pasa a Gemini) hasta que se renueve. Así nunca se llega al tope.
 parar_al: 95
 
+# Caché de pasos de planes/flujos: si relanzas un plan (p.ej. tras un fallo a
+# mitad), los pasos idénticos se reutilizan sin gastar nada. 0 = desactivada.
+cache_horas: 24
+
 # Tiempo que un destino se considera "sin cuota" tras un error de límite.
 quota_cooldown: 1h
 

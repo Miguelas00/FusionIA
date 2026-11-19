@@ -64,6 +64,7 @@ type Plan struct {
 	Files     []string // adjuntos (rutas absolutas)
 	FileBytes int64
 	Steps     []*Step
+	NoCache   bool // no reutilizar resultados guardados (rehacer todo)
 }
 
 var knownKinds = []router.Kind{router.KindRead, router.KindPlan, router.KindWrite, router.KindAcademic,

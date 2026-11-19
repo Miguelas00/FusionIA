@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Miguelas00/FusionIA/internal/cache"
 	"github.com/Miguelas00/FusionIA/internal/config"
 	"github.com/Miguelas00/FusionIA/internal/provider"
 	"github.com/Miguelas00/FusionIA/internal/router"
@@ -125,5 +126,23 @@ func TestOverageBlocksProvider(t *testing.T) {
 	}
 	if _, ok := store.ExhaustedUntil(tg("claude:haiku")); !ok {
 		t.Fatal("claude debería quedar bloqueado")
+	}
+}
+
+func TestCacheAvoidsSecondCall(t *testing.T) {
+	agy := &fake{name: "agy"}
+	c, _ := cache.Open(t.TempDir(), time.Hour)
+	r := &Runner{Providers: map[string]provider.Provider{"agy": agy}, Cache: c}
+	d := router.Decision{Chain: []config.Target{tg("agy:x")}}
+	req := provider.Request{Prompt: "paso 1", Cacheable: true}
+	r.Run(context.Background(), d, req)
+	res, err := r.Run(context.Background(), d, req)
+	if err != nil || !res.Cached || agy.calls != 1 || res.Usage.Total() != 0 {
+		t.Fatalf("la segunda vez debería salir de la caché sin llamar: calls=%d %+v", agy.calls, res)
+	}
+	req.Cacheable = false
+	r.Run(context.Background(), d, req)
+	if agy.calls != 2 {
+		t.Fatal("sin Cacheable debe llamar siempre")
 	}
 }

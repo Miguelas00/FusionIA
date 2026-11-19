@@ -165,6 +165,8 @@ func (m model) handleReviewKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		s.SetTarget(opts[(cur+dir+len(opts))%len(opts)])
 	case "e", " ":
 		m.reviewExpand = !m.reviewExpand
+	case "n":
+		p.NoCache = !p.NoCache
 	case "enter":
 		return m.executePlan()
 	case "esc", "ctrl+c", "q":
@@ -226,9 +228,19 @@ func (m model) reviewView(w int) string {
 		rows = append(rows, "", stDim.Render("📎 Adjuntos: "+strings.Join(names, ", ")+" (solo los reciben los pasos marcados)"))
 	}
 	rows = append(rows, "", stDim.Render("Gasto: "+p.CostSummary())+stDim.Render("  ·  ")+stLight.Render("⚡")+stDim.Render(" = modo ligero (sin herramientas, mucho más barato)"))
+	cacheNote := stDim.Render("♻ reutiliza pasos idénticos ya hechos")
+	if p.NoCache {
+		cacheNote = stWarn.Render("♻ caché desactivada: se rehace todo")
+	}
+	if m.app.Cache == nil {
+		cacheNote = ""
+	}
+	if cacheNote != "" {
+		rows = append(rows, cacheNote)
+	}
 	rows = append(rows, stUser.Render("↑↓")+stDim.Render(" paso · ")+stUser.Render("←→")+stDim.Render(" cambiar IA · ")+
-		stUser.Render("e")+stDim.Render(" ver instrucciones · ")+stUser.Render("Enter")+stDim.Render(" ejecutar · ")+
-		stUser.Render("Esc")+stDim.Render(" cancelar"))
+		stUser.Render("e")+stDim.Render(" instrucciones · ")+stUser.Render("n")+stDim.Render(" sin caché · ")+
+		stUser.Render("Enter")+stDim.Render(" ejecutar · ")+stUser.Render("Esc")+stDim.Render(" cancelar"))
 	return stPlan.Width(w - 2).Render(strings.Join(rows, "\n"))
 }
 
@@ -294,8 +306,12 @@ func (m model) handleStepDone(msg stepDoneMsg) (tea.Model, tea.Cmd) {
 	m.byTarget[st.target] += st.tokens
 	m.calls++
 	m.lastTarget = st.target
+	info := fmt.Sprintf(" · %s tokens · %s", thousands(st.tokens), st.dur.Round(100*time.Millisecond))
+	if res.Cached {
+		info = " · ♻ reutilizado de la caché (0 tokens)"
+	}
 	line := stOK.Render("  ✓ "+n) + " " + s.Title + stDim.Render(" · ") + providerStyle(st.target).Render(st.target) +
-		stDim.Render(fmt.Sprintf(" · %s tokens · %s → %s", thousands(st.tokens), st.dur.Round(100*time.Millisecond), relPath(m.app.WorkDir, msg.r.File)))
+		stDim.Render(info+" → "+relPath(m.app.WorkDir, msg.r.File))
 	return m, tea.Println(m.wrap(line))
 }
 

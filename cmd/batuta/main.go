@@ -92,7 +92,7 @@ Uso:
   batuta flujos                      lista los flujos (memoria, investigar, programar…)
   batuta flujo <nombre> [-f …] "…"   ejecuta un flujo de varios pasos (pide confirmación)
   batuta plan [-f …] "…"             divide la petición en pasos y los reparte entre IAs
-                                     (-y ejecuta sin preguntar · -dry-run solo enseña el plan)
+                                     (-y sin preguntar · -dry-run solo el plan · -sin-cache rehacer todo)
   batuta providers                   CLIs instaladas y modelos disponibles
   batuta uso [-dias 7]               cuánto has gastado por IA, modelo, tipo y día
   batuta quota                       cuota de Claude (5 h / semana) y destinos sin cuota
@@ -473,6 +473,7 @@ func cmdFlow(ctx context.Context, args []string, auto bool) int {
 	fs.Var(&files, "f", "")
 	yes := fs.Bool("y", false, "")
 	dry := fs.Bool("dry-run", false, "")
+	noCache := fs.Bool("sin-cache", false, "")
 	var positional []string
 	for {
 		if err := fs.Parse(args); err != nil {
@@ -526,6 +527,7 @@ func cmdFlow(ctx context.Context, args []string, auto bool) int {
 		return 1
 	}
 
+	p.NoCache = *noCache
 	fmt.Fprintln(os.Stderr, planText(p))
 	if *dry {
 		return 0
@@ -559,8 +561,11 @@ func cmdFlow(ctx context.Context, args []string, auto bool) int {
 				say(fmt.Sprintf("✗ %d/%d %s: %v", i+1, n, r.Step.Title, r.Err))
 				return
 			}
-			say(fmt.Sprintf("✓ %d/%d %s · %s · %d tokens · %s → %s", i+1, n, r.Step.Title, r.Res.Target,
-				r.Res.Usage.Total(), r.Res.Duration.Round(time.Second), relTo(a.WorkDir, r.File)))
+			info := fmt.Sprintf("%d tokens · %s", r.Res.Usage.Total(), r.Res.Duration.Round(time.Second))
+			if r.Res.Cached {
+				info = "♻ de la caché (0 tokens)"
+			}
+			say(fmt.Sprintf("✓ %d/%d %s · %s · %s → %s", i+1, n, r.Step.Title, r.Res.Target, info, relTo(a.WorkDir, r.File)))
 		},
 	})
 	var shown []orchestrator.StepResult

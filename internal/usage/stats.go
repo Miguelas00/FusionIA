@@ -22,6 +22,7 @@ type Agg struct {
 	Calls  int
 	Tokens int
 	Light  int // llamadas en modo ligero
+	Cached int // reutilizadas de la caché
 	Failed int
 }
 
@@ -34,6 +35,9 @@ func (a *Agg) add(e Entry) {
 	a.Tokens += e.Tokens
 	if e.Light {
 		a.Light++
+	}
+	if e.Cached {
+		a.Cached++
 	}
 }
 

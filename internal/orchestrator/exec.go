@@ -130,7 +130,7 @@ func ready(s *Step, outputs map[string]StepResult) bool {
 
 // runStep lanza un paso y guarda su salida.
 func runStep(ctx context.Context, a *app.App, p *Plan, i int, s *Step, prompt, dir string, h Hooks) StepResult {
-	task := app.Task{Prompt: s.Prompt, FullPrompt: prompt, AllowEdits: s.Edits, Light: s.Light()}
+	task := app.Task{Prompt: s.Prompt, FullPrompt: prompt, AllowEdits: s.Edits, Light: s.Light(), Cacheable: !p.NoCache}
 	if task.Light {
 		// Todo lo que necesita va en el prompt: carpeta vacía (sin CLAUDE.md ni
 		// AGENTS.md del proyecto) y sin herramientas. Mucho más barato.
