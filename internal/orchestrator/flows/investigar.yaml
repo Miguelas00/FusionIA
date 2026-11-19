@@ -1,0 +1,26 @@
+# Investigar un tema y entregar un informe.
+# Ahorro: Gemini recopila y resume (búsqueda y lectura masiva); Sonnet redacta.
+name: investigar
+description: Investigar un tema · Gemini recopila información, Sonnet redacta el informe
+steps:
+  - id: recopilar
+    title: Recopilar información
+    kind: read
+    use: [agy:gemini-3.8-flash-high]
+    files: true
+    prompt: |
+      Investiga a fondo este tema: «{{peticion}}»
+      Usa los archivos adjuntos si los hay y busca en internet si lo necesitas. No explores otras
+      carpetas ni archivos del ordenador.
+      Devuelve notas organizadas: datos clave, definiciones, cifras (con su fuente), puntos de vista distintos
+      y enlaces a las fuentes. Sé fiel a las fuentes; no inventes.
+
+  - id: informe
+    title: Redactar el informe
+    kind: write
+    needs: [recopilar]
+    show: true
+    prompt: |
+      Con las notas del paso anterior, redacta un informe claro y bien estructurado sobre: «{{peticion}}»
+      Incluye un resumen inicial de 3-4 líneas, secciones con títulos, conclusiones y la lista de fuentes.
+      Formato markdown.

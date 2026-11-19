@@ -28,6 +28,11 @@
 # Cadena si ninguna regla encaja (tareas "generales"): Gemini primero.
 default: [agy:gemini-3.8-flash-medium, claude:sonnet]
 
+# Quién divide una petición grande en pasos (/plan). Planificar pasos es una
+# tarea corta y estructurada: Gemini Flash Low lo hace igual de bien que High
+# en ~7 s (High piensa de más: ~160 s) y con un tercio de tokens.
+planner: [agy:gemini-3.8-flash-low, agy:gemini-3.8-flash-medium, claude:sonnet]
+
 # Tiempo que un destino se considera "sin cuota" tras un error de límite.
 quota_cooldown: 1h
 

@@ -1,0 +1,41 @@
+# Programar algo en el proyecto actual.
+# Ahorro: Gemini analiza el código (leer mucho es barato con él); Sonnet solo
+# implementa con ese análisis; Gemini revisa el resultado.
+name: programar
+description: Programar en este proyecto · Gemini analiza el código, Sonnet implementa, Gemini revisa
+steps:
+  - id: analizar
+    title: Analizar el código
+    kind: read
+    use: [agy:gemini-3.8-flash-high]
+    files: true
+    prompt: |
+      Vamos a hacer este cambio en el proyecto de la carpeta actual: «{{peticion}}»
+      NO modifiques nada. Explora el código y prepara un informe para quien lo vaya a implementar:
+      - Archivos y funciones relevantes (con rutas), y cómo encaja el cambio.
+      - Convenciones del proyecto (estilo, tests, cómo se compila).
+      - Riesgos o casos límite a tener en cuenta.
+      Sé concreto y breve.
+
+  - id: implementar
+    title: Implementar el cambio
+    kind: code
+    needs: [analizar]
+    edits: true
+    show: true
+    prompt: |
+      Implementa este cambio en el proyecto de la carpeta actual: «{{peticion}}»
+      Usa el análisis del paso anterior para ir directo a los archivos relevantes.
+      Sigue las convenciones del proyecto, añade o actualiza tests si el proyecto los tiene, y compila/ejecuta
+      los tests si puedes. Al terminar, resume qué archivos has cambiado y por qué.
+
+  - id: revisar
+    title: Revisar los cambios
+    kind: review
+    use: [agy:gemini-3.8-flash-high]
+    needs: [implementar]
+    show: true
+    prompt: |
+      Revisa el cambio descrito en el paso anterior (puedes leer los archivos modificados del proyecto).
+      NO modifiques nada. Señala solo problemas reales: errores, casos límite sin cubrir, tests que faltan.
+      Si está bien, dilo en una línea.

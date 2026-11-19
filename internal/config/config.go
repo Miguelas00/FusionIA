@@ -79,6 +79,8 @@ type Config struct {
 	Disabled      []string      `yaml:"disabled"`
 	Enabled       []string      `yaml:"enabled"` // reactiva algo desactivado en un nivel anterior
 	Rules         []Rule        `yaml:"rules"`
+	// Planner: IAs que dividen una petición grande en pasos (/plan).
+	Planner []Target `yaml:"planner"`
 
 	// Sources son los archivos que se han cargado (para mostrarlos).
 	Sources []string `yaml:"-"`
@@ -144,6 +146,9 @@ func Merge(base, over *Config) *Config {
 	if len(over.Default) > 0 {
 		out.Default = over.Default
 	}
+	if len(over.Planner) > 0 {
+		out.Planner = over.Planner
+	}
 	if over.QuotaCooldown > 0 {
 		out.QuotaCooldown = over.QuotaCooldown
 	}
@@ -172,6 +177,9 @@ func (c *Config) Validate(known []string) error {
 		return nil
 	}
 	if err := check("default", c.Default); err != nil {
+		return err
+	}
+	if err := check("planner", c.Planner); err != nil {
 		return err
 	}
 	for _, r := range c.Rules {

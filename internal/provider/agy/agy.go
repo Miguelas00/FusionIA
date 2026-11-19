@@ -96,6 +96,12 @@ func args(req provider.Request, format string) []string {
 	if req.ReadOnly {
 		a = append(a, "--mode", "plan")
 	}
+	if req.AllowEdits && !req.ReadOnly {
+		a = append(a, "--mode", "accept-edits")
+	}
+	if req.JSONSchema != "" {
+		a = append(a, "--json-schema", req.JSONSchema)
+	}
 	for _, d := range req.AddDirs {
 		a = append(a, "--add-dir", d)
 	}

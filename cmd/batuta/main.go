@@ -10,9 +10,11 @@
 //	batuta providers                     CLIs instaladas y sus modelos
 //	batuta quota [mark|reset …]          ver / marcar / borrar destinos sin cuota
 //	batuta config [init]                 ver config efectiva / crear la global
+//	batuta flujos | flujo <n> "…" | plan "…"  trabajos de varios pasos (fase 3)
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"flag"
@@ -22,10 +24,12 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Miguelas00/FusionIA/internal/app"
 	"github.com/Miguelas00/FusionIA/internal/config"
+	"github.com/Miguelas00/FusionIA/internal/orchestrator"
 	"github.com/Miguelas00/FusionIA/internal/router"
 	"github.com/Miguelas00/FusionIA/internal/tui"
 	"github.com/Miguelas00/FusionIA/internal/usage"
@@ -53,6 +57,12 @@ func main() {
 		code = cmdConfig(os.Args[2:])
 	case "route":
 		code = cmdRun(ctx, os.Args[2:], true)
+	case "flujos", "flows":
+		code = cmdFlows()
+	case "flujo", "flow":
+		code = cmdFlow(ctx, os.Args[2:], false)
+	case "plan":
+		code = cmdFlow(ctx, os.Args[2:], true)
 	case "help", "-h", "--help":
 		usageText(os.Stdout)
 	default:
@@ -77,6 +87,10 @@ Uso:
   batuta [opciones] "prompt"         el router elige la IA y lo ejecuta
   batuta "@claude:opus prompt"       forzar proveedor[:modelo]
   batuta route [opciones] "prompt"   ver qué IA elegiría (no gasta cuota)
+  batuta flujos                      lista los flujos (memoria, investigar, programar…)
+  batuta flujo <nombre> [-f …] "…"   ejecuta un flujo de varios pasos (pide confirmación)
+  batuta plan [-f …] "…"             divide la petición en pasos y los reparte entre IAs
+                                     (-y ejecuta sin preguntar · -dry-run solo enseña el plan)
   batuta providers                   CLIs instaladas y modelos disponibles
   batuta quota                       destinos marcados sin cuota
   batuta quota mark destino [5h]     avisar de que una IA está sin cuota
@@ -400,4 +414,178 @@ func yellow(s string) string {
 		return s
 	}
 	return "\033[33m" + s + "\033[0m"
+}
+
+// --- flujos y planes (fase 3) ---
+
+func cmdFlows() int {
+	wd, _ := os.Getwd()
+	flows, err := orchestrator.LoadFlows(wd)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 1
+	}
+	for _, f := range flows {
+		fmt.Printf("%-12s %s\n", f.Name, f.Description)
+		var steps []string
+		for _, s := range f.Steps {
+			steps = append(steps, s.Title)
+		}
+		fmt.Printf("%-12s %s\n", "", dim(strings.Join(steps, " → ")+"  ("+f.Source+")"))
+	}
+	fmt.Println(dim("\nTus flujos: " + strings.Join(orchestrator.FlowDirs(wd), " o ") + " (ver docs/flujos.md)"))
+	return 0
+}
+
+func cmdFlow(ctx context.Context, args []string, auto bool) int {
+	fs := flag.NewFlagSet("batuta", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	var files multiFlag
+	fs.Var(&files, "f", "")
+	yes := fs.Bool("y", false, "")
+	dry := fs.Bool("dry-run", false, "")
+	var positional []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			return 2
+		}
+		rest := fs.Args()
+		if len(rest) == 0 {
+			break
+		}
+		positional = append(positional, rest[0])
+		args = rest[1:]
+	}
+	a, err := app.New(ctx)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 1
+	}
+
+	var p *orchestrator.Plan
+	if auto {
+		goal := strings.TrimSpace(strings.Join(positional, " "))
+		if goal == "" {
+			fmt.Fprintln(os.Stderr, `uso: batuta plan [-f archivo] [-y] "lo que quieres hacer"`)
+			return 2
+		}
+		fmt.Fprintln(os.Stderr, dim("Planificando…"))
+		p, _, err = orchestrator.AutoPlan(ctx, a, goal, files)
+	} else {
+		if len(positional) < 2 {
+			fmt.Fprintln(os.Stderr, `uso: batuta flujo <nombre> [-f archivo] [-y] "petición"   (batuta flujos para verlos)`)
+			return 2
+		}
+		flows, lerr := orchestrator.LoadFlows(a.WorkDir)
+		if lerr != nil {
+			fmt.Fprintln(os.Stderr, "error:", lerr)
+			return 1
+		}
+		f, ok := orchestrator.FindFlow(flows, positional[0])
+		if !ok {
+			fmt.Fprintf(os.Stderr, "error: no existe el flujo %q (batuta flujos para verlos)\n", positional[0])
+			return 2
+		}
+		p, err = f.Plan(strings.Join(positional[1:], " "), files, a.WorkDir)
+	}
+	if err == nil {
+		err = p.Assign(a.Router)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 1
+	}
+
+	fmt.Fprintln(os.Stderr, planText(p))
+	if *dry {
+		return 0
+	}
+	if !*yes {
+		st, _ := os.Stdin.Stat()
+		if st == nil || st.Mode()&os.ModeCharDevice == 0 {
+			fmt.Fprintln(os.Stderr, "Para ejecutar sin preguntar usa -y.")
+			return 2
+		}
+		fmt.Fprint(os.Stderr, "¿Ejecutar? [s/N] ")
+		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+		if l := strings.ToLower(strings.TrimSpace(line)); l != "s" && l != "si" && l != "sí" && l != "y" {
+			fmt.Fprintln(os.Stderr, "Cancelado.")
+			return 0
+		}
+	}
+
+	var mu sync.Mutex // los pasos en paralelo escriben a la vez
+	say := func(s string) { mu.Lock(); fmt.Fprintln(os.Stderr, s); mu.Unlock() }
+	n := len(p.Steps)
+	run, err := orchestrator.Execute(ctx, a, p, orchestrator.Hooks{
+		OnStepStart: func(i int, s *orchestrator.Step) {
+			say(dim(fmt.Sprintf("▶ %d/%d %s (%s)…", i+1, n, s.Title, s.Target())))
+		},
+		OnFallback: func(i int, from config.Target, err error) {
+			say(yellow(fmt.Sprintf("⚠ %d/%d %s %s → pruebo el siguiente", i+1, n, from, app.FallbackReason(from, err))))
+		},
+		OnStepDone: func(i int, r orchestrator.StepResult) {
+			if r.Err != nil {
+				say(fmt.Sprintf("✗ %d/%d %s: %v", i+1, n, r.Step.Title, r.Err))
+				return
+			}
+			say(fmt.Sprintf("✓ %d/%d %s · %s · %d tokens · %s → %s", i+1, n, r.Step.Title, r.Res.Target,
+				r.Res.Usage.Total(), r.Res.Duration.Round(time.Second), relTo(a.WorkDir, r.File)))
+		},
+	})
+	var shown []orchestrator.StepResult
+	if run != nil {
+		for _, r := range run.Results {
+			if r.Step.Show && r.Res != nil {
+				shown = append(shown, r)
+			}
+		}
+	}
+	for _, r := range shown {
+		if len(shown) > 1 {
+			fmt.Printf("\n## %s\n\n", r.Step.Title)
+		}
+		fmt.Println(r.Res.Text)
+	}
+	if run != nil {
+		fmt.Fprintln(os.Stderr, dim("\nResultados en "+relTo(a.WorkDir, run.Dir)))
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		return 1
+	}
+	return 0
+}
+
+// planText: el plan en texto para la CLI.
+func planText(p *orchestrator.Plan) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Plan: %s  · %s\n", p.Goal, p.Source)
+	for i, s := range p.Steps {
+		marks := ""
+		if s.Files && len(p.Files) > 0 {
+			marks += " 📎"
+		}
+		if s.Edits {
+			marks += " ✎ edita archivos"
+		}
+		if len(s.Needs) > 0 {
+			var nums []string
+			for _, n := range s.Needs {
+				nums = append(nums, fmt.Sprint(p.Index(n)+1))
+			}
+			marks += " (usa " + strings.Join(nums, ",") + ")"
+		}
+		fmt.Fprintf(&b, "  %d. %-36s → %s%s\n", i+1, s.Title, s.Target(), marks)
+	}
+	b.WriteString("Gasto: " + p.CostSummary())
+	return b.String()
+}
+
+func relTo(base, p string) string {
+	if r, err := filepath.Rel(base, p); err == nil && !strings.HasPrefix(r, "..") {
+		return r
+	}
+	return p
 }

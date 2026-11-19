@@ -1,0 +1,26 @@
+# Estudiar un tema: resumen y preguntas tipo test A LA VEZ, solo con Gemini.
+# Cópialo a ~/.config/batuta/flujos/ para usarlo:  /flujo estudiar Tema 3
+name: estudiar
+description: Estudiar un tema · resumen y preguntas tipo test a la vez (solo Gemini)
+steps:
+  - id: resumen
+    title: Resumen del tema
+    kind: read
+    use: [agy:gemini-3.8-flash-high]
+    files: true
+    show: true
+    prompt: |
+      Resume los apuntes adjuntos sobre «{{peticion}}» para estudiar: ideas clave,
+      definiciones y fórmulas, en el orden en que conviene aprenderlas.
+      Limítate a los archivos adjuntos.
+
+  - id: preguntas
+    title: Preguntas tipo test
+    kind: read
+    use: [agy:gemini-3.8-flash-high]
+    files: true
+    show: true
+    prompt: |
+      Con los apuntes adjuntos sobre «{{peticion}}», escribe 10 preguntas tipo test
+      (4 opciones, una correcta) y al final las soluciones explicadas.
+      Limítate a los archivos adjuntos.

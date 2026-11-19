@@ -76,25 +76,53 @@ func (r *Router) Route(in Input) (Decision, error) {
 		return d, nil
 	}
 
-	var candidates []config.Target
-	d.Rule = "por defecto"
-	for _, rule := range r.Cfg.Rules {
-		if matches(rule.When, d) {
-			d.Rule = rule.Name
-			candidates = append(candidates, rule.Use...)
-			break
-		}
-	}
-	for _, t := range r.Cfg.Default {
-		if !slices.Contains(candidates, t) {
-			candidates = append(candidates, t)
-		}
-	}
+	candidates := r.candidates(&d)
 	if in.Prefer != nil && IsFollowUp(d) {
 		d.Rule = "seguir conversación"
 		candidates = append([]config.Target{*in.Prefer}, slices.DeleteFunc(candidates, func(t config.Target) bool { return t == *in.Prefer })...)
 	}
+	return d, r.filter(&d, candidates)
+}
 
+// ForKind decide para un tipo de tarea ya conocido (pasos de un flujo o
+// plan). Si `use` no está vacío, esos destinos van primero.
+func (r *Router) ForKind(kind Kind, inputTokens int, use []config.Target) (Decision, error) {
+	d := Decision{Kind: kind, InputTokens: inputTokens}
+	candidates := r.candidates(&d)
+	if len(use) > 0 {
+		d.Rule = "elegida por el flujo"
+		candidates = append(append([]config.Target{}, use...), slices.DeleteFunc(candidates, func(t config.Target) bool { return slices.Contains(use, t) })...)
+	}
+	return d, r.filter(&d, candidates)
+}
+
+// ForTargets decide usando SOLO estos destinos (p.ej. el planificador).
+func (r *Router) ForTargets(kind Kind, rule string, targets []config.Target) (Decision, error) {
+	d := Decision{Kind: kind, Rule: rule}
+	return d, r.filter(&d, targets)
+}
+
+// candidates: destinos de la primera regla que encaja + cadena por defecto.
+func (r *Router) candidates(d *Decision) []config.Target {
+	var out []config.Target
+	d.Rule = "por defecto"
+	for _, rule := range r.Cfg.Rules {
+		if matches(rule.When, *d) {
+			d.Rule = rule.Name
+			out = append(out, rule.Use...)
+			break
+		}
+	}
+	for _, t := range r.Cfg.Default {
+		if !slices.Contains(out, t) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// filter quita desactivados, no instalados y sin cuota (estos al final).
+func (r *Router) filter(d *Decision, candidates []config.Target) error {
 	var noQuota []config.Target
 	for _, t := range candidates {
 		switch installed, known := r.Installed[t.Provider]; {
@@ -118,9 +146,9 @@ func (r *Router) Route(in Input) (Decision, error) {
 	// Si todo está sin cuota, se intenta igualmente (puede que ya se haya renovado).
 	d.Chain = append(d.Chain, noQuota...)
 	if len(d.Chain) == 0 {
-		return d, errors.New("no hay ningún destino disponible (revisa la config y las CLIs instaladas)")
+		return errors.New("no hay ningún destino disponible (revisa la config y las CLIs instaladas)")
 	}
-	return d, nil
+	return nil
 }
 
 func matches(m config.Match, d Decision) bool {
