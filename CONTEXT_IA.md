@@ -182,7 +182,7 @@ Previsto: `internal/orchestrator/` y `internal/workspace/` (fase 3), `internal/c
 - [x] Adjuntar archivos desde la TUI: `/adjuntar` con explorador de carpetas en el menú, `/quitar`; la IA los lee del disco
 - [x] GIF de la demo: `demos/fase-2.gif` (grabar: `mise exec vhs@0.12.1 ttyd@1.7.7 -- vhs demos/fase-2.tape`, usa solo Gemini)
 
-### Fase 3 — Orquestación (rama `fase-3-orquestacion`, PR #3) — checkpoint a mitad, esperando opinión
+### Fase 3 — Orquestación (rama `fase-3-orquestacion`, PR #3) — completa, esperando visto bueno
 **Primera mitad (hecha):**
 - [x] `internal/orchestrator`: planes con pasos, dependencias, validación (ciclos, máx. 8) y asignación de IA por el router
 - [x] Flujos incluidos (YAML embebido): `memoria`, `investigar`, `programar`; el usuario puede añadir los suyos
@@ -192,11 +192,11 @@ Previsto: `internal/orchestrator/` y `internal/workspace/` (fase 3), `internal/c
 - [x] Ejecutor secuencial: cada paso recibe solo los resultados que necesita; adjuntos solo a los pasos que leen;
       salidas en `.batuta/runs/<fecha>-<título>/` (plan.md + un .md por paso); solo pasos `edits` pueden editar
 - [x] Progreso en vivo (✓ ⠸ ·) y resultado final en markdown; el resultado entra en la conversación (se puede seguir)
-**Segunda mitad (tras el checkpoint):**
+**Segunda mitad (hecha):**
 - [x] Pasos independientes en paralelo (máx. 3); si uno falla se cancelan los demás
 - [x] CLI: `batuta flujos`, `batuta flujo <nombre> "…"`, `batuta plan "…"` (con confirmación o `-y`, `-dry-run`)
 - [x] Guía `docs/flujos.md` + ejemplo `docs/ejemplos/estudiar.yaml` (validado por test)
-- [ ] GIF de la demo
+- [x] GIF de la demo (`demos/fase-3.gif`)
 
 ### Fase 4 — Ahorro avanzado
 - [ ] Caché por hash; reutilización de sesiones
@@ -211,15 +211,17 @@ Previsto: `internal/orchestrator/` y `internal/workspace/` (fase 3), `internal/c
 
 ## 7. Estado actual y siguiente paso
 
-**Estado**: Fase 2 mergeada (PR #2). **Fase 3 a mitad: checkpoint** (rama `fase-3-orquestacion`, PR #3 en borrador):
-flujos, `/plan`, pantalla de aprobación y ejecutor secuencial funcionando. **Esperando la opinión del usuario.**
+**Estado**: **Fase 3 completa** (rama `fase-3-orquestacion`, PR #3): flujos, `/plan`, aprobación, ejecución en
+paralelo, CLI de flujos, guía de flujos propios y GIF. **Esperando visto bueno** para hacer merge.
 
-**Siguiente paso**: aplicar el feedback y hacer la segunda mitad (paralelo, CLI, flujos propios, GIF).
+**Siguiente paso**: tras el merge, presentar el plan detallado de la fase 4 (ahorro y estadísticas).
 
 **Pendientes conocidos**
 - La sesión de `agy` puede caducar: Batuta lo detecta (`ErrAuth`) y pasa a otra IA; hay que volver a abrir `agy` para iniciar sesión.
 - Los textos de cuota agotada de cada CLI son una suposición (`usage limit`, `rate limit`, `quota`…): ajustar cuando veamos uno real.
 - Coste fijo observado por llamada: claude ~20–25k tokens, agy ~10–22k.
+- **GIFs con vhs**: `Wait+Screen` no sigue el scroll (si la salida ocupa más que la pantalla nunca encuentra el
+  texto); usar `Sleep` fijo tras ejecutar. Los GIFs son un extra: no invertir mucho tiempo en ellos (pedido del usuario).
 - En agy la cuota se agota **por modelo** (verificado: sin cuota en un modelo, `gemini-3.8-flash-low` seguía funcionando).
 - Límites de agy: ventana de **5 horas** + límite **semanal**, por familia de modelo. La app muestra el % restante
   (2026-11-19: Gemini Flash ~99 % libre; Claude y Opus de agy agotados). Idea fase 4: leer ese % automáticamente.
@@ -259,6 +261,9 @@ con `@agy:gemini-3.8-flash-low` en las pruebas reales. Ojo con las frases de pru
 
 ## 9. Bitácora
 
+- **2026-11-19** — Fase 3 completada: pasos en paralelo (máx. 3, cancelación si uno falla), CLI `flujos/flujo/plan`,
+  guía `docs/flujos.md` con ejemplos `estudiar` y `pros-contras` (validados por test), planificador tolerante a JSON
+  imperfecto con un reintento, GIF. Probado con Gemini: paralelo real (2 pasos a la vez, 13 s en total).
 - **2026-11-19** — **Fase 2 mergeada (PR #2).** Fase 3, primera mitad: orquestador, flujos memoria/investigar/
   programar, `/plan`, aprobación con cambio de IA, ejecutor secuencial con progreso en vivo. Probado de principio a
   fin con Gemini (memoria en 3 pasos, 134 s, 88k tokens). Lecciones: el paso "leer" exploraba todo el proyecto

@@ -1,0 +1,27 @@
+# Pros y contras de algo, con los dos primeros pasos EN PARALELO y una
+# conclusión que usa ambos. Solo Gemini Flash Low: rápido y sin gastar Claude.
+# Cópialo a ~/.config/batuta/flujos/ para usarlo:  /flujo pros-contras el teletrabajo
+name: pros-contras
+description: Ventajas e inconvenientes a la vez y una conclusión (solo Gemini, ~15 s)
+steps:
+  - id: ventajas
+    title: Ventajas
+    kind: simple
+    use: [agy:gemini-3.8-flash-low]
+    show: true
+    prompt: Di las 3 ventajas más importantes de «{{peticion}}» en una lista corta. Sin introducción.
+
+  - id: inconvenientes
+    title: Inconvenientes
+    kind: simple
+    use: [agy:gemini-3.8-flash-low]
+    show: true
+    prompt: Di los 3 inconvenientes más importantes de «{{peticion}}» en una lista corta. Sin introducción.
+
+  - id: conclusion
+    title: Conclusión
+    kind: simple
+    use: [agy:gemini-3.8-flash-low]
+    needs: [ventajas, inconvenientes]
+    show: true
+    prompt: Con las ventajas e inconvenientes de los pasos anteriores, escribe una conclusión equilibrada de 2 frases.

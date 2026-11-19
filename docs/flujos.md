@@ -95,9 +95,13 @@ Cada ejecución crea `.batuta/runs/<fecha>-<título>/` en la carpeta donde esté
 - `plan.md`: el plan que se ejecutó.
 - `01-<paso>.md`, `02-<paso>.md`, …: el resultado de cada paso.
 
-## Ejemplo listo para copiar
+## Ejemplos listos para copiar
 
-El flujo `estudiar` de arriba está en [`docs/ejemplos/estudiar.yaml`](ejemplos/estudiar.yaml):
+- [`docs/ejemplos/estudiar.yaml`](ejemplos/estudiar.yaml): el de arriba (resumen + preguntas tipo test).
+- [`docs/ejemplos/pros-contras.yaml`](ejemplos/pros-contras.yaml): ventajas e inconvenientes **en paralelo** y
+  una conclusión que usa los dos (`needs: [ventajas, inconvenientes]`). Solo Gemini, unos 15 s.
+
+
 
 ```bash
 mkdir -p ~/.config/batuta/flujos
