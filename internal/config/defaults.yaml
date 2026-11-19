@@ -17,7 +17,8 @@ default: [claude:sonnet, agy:claude-sonnet-4-6, agy:gemini-3.8-flash-medium]
 # Tiempo que un destino se considera "sin cuota" tras un error de límite.
 quota_cooldown: 1h
 
-# Proveedores que no quieres usar nunca (p.ej. [agy]).
+# Lo que no quieres usar nunca: proveedores enteros o modelos concretos.
+# Ejemplos: [agy]  ·  [agy:claude-sonnet-4-6, agy:claude-opus-4-6-thinking]
 disabled: []
 
 # Reglas en orden: la primera que encaja da la cadena de destinos.

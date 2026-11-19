@@ -191,6 +191,10 @@ No empezar la fase 2 (TUI) hasta que se apruebe y se haga merge.
 - Los textos de cuota agotada de cada CLI son una suposición (`usage limit`, `rate limit`, `quota`…): ajustar cuando veamos uno real.
 - Coste fijo observado por llamada: claude ~20–25k tokens, agy ~10–22k.
 - En agy la cuota se agota **por modelo** (verificado: sin cuota en un modelo, `gemini-3.8-flash-low` seguía funcionando).
+- Límites de agy: ventana de **5 horas** + límite **semanal**, por familia de modelo. La app muestra el % restante
+  (2026-11-19: Gemini Flash ~99 % libre; Claude y Opus de agy agotados). Idea fase 4: leer ese % automáticamente.
+- `disabled` acepta proveedores enteros o modelos concretos (`agy:claude-sonnet-4-6`). Pablo los tiene
+  desactivados en su `~/.config/batuta/config.yaml` (no está en el repo).
 
 ---
 
@@ -220,6 +224,7 @@ Requisitos: tener `claude` y/o `agy` instalados **y con sesión iniciada**.
 
 ## 9. Bitácora
 
+- **2026-11-19** — `disabled` acepta modelos concretos. Claude/Opus de agy desactivados en la config de Pablo.
 - **2026-11-19** — Añadida la **REGLA Nº 1: nunca APIs de pago**, con bloqueo en código y
   verificación de suscripción. Añadido `batuta quota mark`.
 - **2026-11-19** — **Fase 1 terminada** (rama `fase-1-router`, PR pendiente de visto bueno):

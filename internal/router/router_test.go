@@ -98,6 +98,7 @@ func TestRoute(t *testing.T) {
 		{name: "claude sin cuota → claude vía agy", in: Input{Prompt: "Implementa el endpoint de usuarios"}, quota: fakeQuota{"claude": true}, first: "agy:claude-sonnet-4-6", rule: "programar"},
 		{name: "agy no instalado", in: Input{Prompt: "Resume este informe"}, installed: map[string]bool{"claude": true, "agy": false}, first: "claude:haiku", rule: "leer-resumir"},
 		{name: "agy desactivado", in: Input{Prompt: "Resume este informe"}, extra: "disabled: [agy]", first: "claude:haiku", rule: "leer-resumir"},
+		{name: "modelo concreto desactivado", in: Input{Prompt: "Implementa X"}, quota: fakeQuota{"claude": true}, extra: "disabled: [agy:claude-sonnet-4-6]", first: "agy:gemini-3.8-flash-medium", rule: "programar"},
 		{name: "regla del usuario manda", in: Input{Prompt: "Implementa X"}, extra: "rules: [{name: mia, when: {kind: [code]}, use: [claude:opus]}]", first: "claude:opus", rule: "mia"},
 		{name: "forzado", in: Input{Prompt: "Resume", Forced: &config.Target{Provider: "claude", Model: "opus"}}, first: "claude:opus", rule: "forzado"},
 	}

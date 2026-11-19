@@ -91,7 +91,7 @@ func (r *Router) Route(in Input) (Decision, error) {
 	var noQuota []config.Target
 	for _, t := range candidates {
 		switch installed, known := r.Installed[t.Provider]; {
-		case slices.Contains(r.Cfg.Disabled, t.Provider):
+		case slices.Contains(r.Cfg.Disabled, t.Provider) || slices.Contains(r.Cfg.Disabled, t.String()):
 			d.Skipped = append(d.Skipped, Skip{t, "desactivado en la config"})
 		case !known:
 			d.Skipped = append(d.Skipped, Skip{t, "proveedor desconocido"})
