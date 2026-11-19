@@ -41,6 +41,7 @@ type Entry struct {
 	Error      string    `json:"error,omitempty"`
 	Tokens     int       `json:"tokens"`
 	DurationMS int64     `json:"duration_ms"`
+	Light      bool      `json:"light,omitempty"` // modo ligero (sin herramientas)
 }
 
 // Store gestiona usage.jsonl y quota.json.

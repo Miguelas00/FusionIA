@@ -368,6 +368,7 @@ func (m model) submit(text string) (tea.Model, tea.Cmd) {
 	if err != nil {
 		return m, tea.Println(m.wrap(echo + "\n" + stErr.Render("  ✗ "+err.Error()) + "\n"))
 	}
+	task.Light = app.LightForChat(d, task) && m.app.Cfg.LightModeOn()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	m.busy, m.cancel, m.started = true, cancel, time.Now()
@@ -391,7 +392,11 @@ func (m model) submit(text string) (tea.Model, tea.Cmd) {
 		})
 		return resultMsg{task: task, res: res, err: err}
 	}
-	return m, tea.Sequence(tea.Println(m.wrap(echo+"\n"+renderDecision(d))), tea.Batch(run, m.spin.Tick))
+	dec := renderDecision(d)
+	if task.Light {
+		dec += stDim.Render("  · ") + stLight.Render("⚡ ligero")
+	}
+	return m, tea.Sequence(tea.Println(m.wrap(echo+"\n"+dec)), tea.Batch(run, m.spin.Tick))
 }
 
 func (m model) handleResult(r resultMsg) (tea.Model, tea.Cmd) {

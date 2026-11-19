@@ -87,6 +87,7 @@ type Task struct {
 	AllowEdits bool           // la IA puede editar archivos sin preguntar (pasos aprobados)
 	JSONSchema string         // la respuesta debe cumplir este esquema
 	WorkDir    string         // carpeta de trabajo (vacío = la del proyecto)
+	Light      bool           // modo ligero: solo texto, sin herramientas (ver provider.Request.Light)
 }
 
 // Prepare interpreta @destino y adjuntos. `forced` (de flags o de la TUI)
@@ -143,6 +144,7 @@ func (a *App) Run(ctx context.Context, t Task, d router.Decision, opts RunOption
 	return r.Run(ctx, d, provider.Request{
 		Prompt: t.FullPrompt, WorkDir: wd, AddDirs: t.Dirs, ReadOnly: t.ReadOnly,
 		AllowEdits: t.AllowEdits, JSONSchema: t.JSONSchema, Timeout: opts.Timeout,
+		Light: t.Light && a.Cfg.LightModeOn(),
 	})
 }
 
@@ -220,4 +222,15 @@ func (a *App) Targets() []config.Target {
 	}
 	slices.SortStableFunc(out, func(x, y config.Target) int { return strings.Compare(x.String(), y.String()) })
 	return out
+}
+
+// LightForChat: un mensaje del chat va en modo ligero si es claramente solo
+// texto (traducir, formatear, redactar un email…) y no lleva adjuntos.
+// Si hay dudas, NO: mejor gastar un poco más que responder sin poder mirar
+// los archivos del proyecto.
+func LightForChat(d router.Decision, t Task) bool {
+	if len(t.Files) > 0 || t.AllowEdits || len(d.Keywords) == 0 {
+		return false
+	}
+	return d.Kind == router.KindSimple || d.Kind == router.KindWrite
 }

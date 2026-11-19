@@ -149,6 +149,11 @@ func args(req provider.Request, format string) []string {
 	if req.JSONSchema != "" {
 		a = append(a, "--json-schema", req.JSONSchema)
 	}
+	if req.Light {
+		// Sin herramientas ni MCP. OJO: NUNCA usar --bare, que ignora la sesión
+		// de suscripción y exige ANTHROPIC_API_KEY (de pago). Regla nº 1.
+		a = append(a, "--tools", "", "--strict-mcp-config")
+	}
 	for _, d := range req.AddDirs {
 		a = append(a, "--add-dir", d)
 	}
@@ -279,3 +284,6 @@ func isQuotaMessage(s string) bool {
 	s = strings.ToLower(s)
 	return strings.Contains(s, "usage limit") || strings.Contains(s, "rate limit") || strings.Contains(s, "limit reached")
 }
+
+// ArgsForTest expone los argumentos para los tests.
+func ArgsForTest(req provider.Request, format string) []string { return args(req, format) }

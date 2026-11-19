@@ -23,8 +23,12 @@ type Request struct {
 	// AllowEdits deja que la IA edite archivos sin preguntar. Solo en pasos que
 	// el usuario ha aprobado explícitamente (p.ej. "implementar" de un flujo).
 	AllowEdits bool
-	JSONSchema string        // si no está vacío, la respuesta debe cumplir este esquema JSON
-	Timeout    time.Duration // 0 = sin límite propio (se respeta el ctx)
+	JSONSchema string // si no está vacío, la respuesta debe cumplir este esquema JSON
+	// Light: modo ligero para tareas que son solo texto (traducir, redactar a
+	// partir de lo que va en el prompt…): sin herramientas ni servidores MCP.
+	// En Claude baja el coste fijo por llamada de ~20-34k a ~4k tokens.
+	Light   bool
+	Timeout time.Duration // 0 = sin límite propio (se respeta el ctx)
 }
 
 // Usage es el consumo de tokens normalizado entre proveedores.

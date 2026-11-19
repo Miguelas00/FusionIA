@@ -196,6 +196,9 @@ func (m model) reviewView(w int) string {
 		if s.Edits {
 			marks += stWarn.Render(" ✎ edita archivos")
 		}
+		if s.Light() && m.app.Cfg.LightModeOn() {
+			marks += stLight.Render(" ⚡")
+		}
 		if len(s.Needs) > 0 {
 			var nums []string
 			for _, n := range s.Needs {
@@ -222,7 +225,7 @@ func (m model) reviewView(w int) string {
 		}
 		rows = append(rows, "", stDim.Render("📎 Adjuntos: "+strings.Join(names, ", ")+" (solo los reciben los pasos marcados)"))
 	}
-	rows = append(rows, "", stDim.Render("Gasto: "+p.CostSummary()))
+	rows = append(rows, "", stDim.Render("Gasto: "+p.CostSummary())+stDim.Render("  ·  ")+stLight.Render("⚡")+stDim.Render(" = modo ligero (sin herramientas, mucho más barato)"))
 	rows = append(rows, stUser.Render("↑↓")+stDim.Render(" paso · ")+stUser.Render("←→")+stDim.Render(" cambiar IA · ")+
 		stUser.Render("e")+stDim.Render(" ver instrucciones · ")+stUser.Render("Enter")+stDim.Render(" ejecutar · ")+
 		stUser.Render("Esc")+stDim.Render(" cancelar"))

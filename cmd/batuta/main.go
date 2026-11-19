@@ -198,6 +198,15 @@ func cmdRun(ctx context.Context, args []string, dryRun bool) int {
 		return 1
 	}
 
+	task.Light = app.LightForChat(d, task) && a.Cfg.LightModeOn()
+	if task.Light && !dryRun {
+		// Sin conversación que continuar: carpeta vacía (no carga el CLAUDE.md
+		// del proyecto). Con Claude, ~4k tokens en vez de ~14k.
+		if empty, err := os.MkdirTemp("", "batuta-ligero-"); err == nil {
+			defer os.RemoveAll(empty)
+			task.WorkDir = empty
+		}
+	}
 	if dryRun {
 		if *asJSON {
 			printJSON(map[string]any{"decision": decisionJSON(d)})
@@ -207,7 +216,11 @@ func cmdRun(ctx context.Context, args []string, dryRun bool) int {
 		return 0
 	}
 	if !*quiet && !*asJSON {
-		fmt.Fprintln(os.Stderr, dim(d.Explain()))
+		light := ""
+		if task.Light {
+			light = " · ⚡ modo ligero"
+		}
+		fmt.Fprintln(os.Stderr, dim(d.Explain()+light))
 	}
 
 	res, err := a.Run(ctx, task, d, app.RunOptions{
@@ -569,6 +582,9 @@ func planText(p *orchestrator.Plan) string {
 		}
 		if s.Edits {
 			marks += " ✎ edita archivos"
+		}
+		if s.Light() {
+			marks += " ⚡"
 		}
 		if len(s.Needs) > 0 {
 			var nums []string

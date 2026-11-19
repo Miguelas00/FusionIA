@@ -130,7 +130,15 @@ func ready(s *Step, outputs map[string]StepResult) bool {
 
 // runStep lanza un paso y guarda su salida.
 func runStep(ctx context.Context, a *app.App, p *Plan, i int, s *Step, prompt, dir string, h Hooks) StepResult {
-	task := app.Task{Prompt: s.Prompt, FullPrompt: prompt, AllowEdits: s.Edits}
+	task := app.Task{Prompt: s.Prompt, FullPrompt: prompt, AllowEdits: s.Edits, Light: s.Light()}
+	if task.Light {
+		// Todo lo que necesita va en el prompt: carpeta vacía (sin CLAUDE.md ni
+		// AGENTS.md del proyecto) y sin herramientas. Mucho más barato.
+		if empty, err := os.MkdirTemp("", "batuta-paso-"); err == nil {
+			defer os.RemoveAll(empty)
+			task.WorkDir = empty
+		}
+	}
 	if s.Files {
 		task.Files = p.Files
 		for _, f := range p.Files {

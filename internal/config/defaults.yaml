@@ -33,6 +33,11 @@ default: [agy:gemini-3.8-flash-medium, claude:sonnet]
 # en ~7 s (High piensa de más: ~160 s) y con un tercio de tokens.
 planner: [agy:gemini-3.8-flash-low, agy:gemini-3.8-flash-medium, claude:sonnet]
 
+# Modo ligero: las tareas que son solo texto (traducir, redactar a partir de lo
+# que va en el prompt, los pasos de un flujo que no leen archivos…) van sin
+# herramientas ni MCP. En Claude, una llamada pasa de ~34k a ~4k tokens.
+modo_ligero: true
+
 # Tiempo que un destino se considera "sin cuota" tras un error de límite.
 quota_cooldown: 1h
 

@@ -81,6 +81,8 @@ type Config struct {
 	Rules         []Rule        `yaml:"rules"`
 	// Planner: IAs que dividen una petición grande en pasos (/plan).
 	Planner []Target `yaml:"planner"`
+	// LightMode: modo ligero (sin herramientas) en tareas de solo texto.
+	LightMode *bool `yaml:"modo_ligero"`
 
 	// Sources son los archivos que se han cargado (para mostrarlos).
 	Sources []string `yaml:"-"`
@@ -146,6 +148,9 @@ func Merge(base, over *Config) *Config {
 	if len(over.Default) > 0 {
 		out.Default = over.Default
 	}
+	if over.LightMode != nil {
+		out.LightMode = over.LightMode
+	}
 	if len(over.Planner) > 0 {
 		out.Planner = over.Planner
 	}
@@ -192,3 +197,6 @@ func (c *Config) Validate(known []string) error {
 	}
 	return nil
 }
+
+// LightModeOn indica si el modo ligero está activado (por defecto, sí).
+func (c *Config) LightModeOn() bool { return c.LightMode == nil || *c.LightMode }

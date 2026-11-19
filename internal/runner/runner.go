@@ -58,7 +58,7 @@ func (r *Runner) Run(ctx context.Context, d router.Decision, req provider.Reques
 		} else {
 			resp, err = p.Run(ctx, attempt)
 		}
-		r.record(t, d, resp, err)
+		r.record(t, d, attempt, resp, err)
 		if err == nil {
 			return &Result{Response: resp, Target: t, Attempts: i + 1}, nil
 		}
@@ -88,11 +88,11 @@ func (r *Runner) Run(ctx context.Context, d router.Decision, req provider.Reques
 	return nil, fmt.Errorf("ningún destino pudo completar la tarea: %w", lastErr)
 }
 
-func (r *Runner) record(t config.Target, d router.Decision, resp *provider.Response, err error) {
+func (r *Runner) record(t config.Target, d router.Decision, req provider.Request, resp *provider.Response, err error) {
 	if r.Store == nil {
 		return
 	}
-	e := usage.Entry{Target: t.String(), Kind: string(d.Kind), Rule: d.Rule, OK: err == nil}
+	e := usage.Entry{Target: t.String(), Kind: string(d.Kind), Rule: d.Rule, OK: err == nil, Light: req.Light}
 	if err != nil {
 		e.Error = err.Error()
 	}
