@@ -23,7 +23,8 @@ import (
 )
 
 // Version de Batuta.
-const Version = "0.2.0-dev"
+// Se sobrescribe al compilar una release (-ldflags "-X .../internal/app.Version=...").
+var Version = "0.2.0-dev"
 
 // ProviderOrder: orden estable para listar proveedores.
 var ProviderOrder = []string{"claude", "agy"}

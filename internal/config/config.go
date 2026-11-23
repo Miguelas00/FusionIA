@@ -62,6 +62,7 @@ func (t *Target) UnmarshalYAML(n *yaml.Node) error {
 // Match son las condiciones de una regla (todas deben cumplirse).
 type Match struct {
 	Kinds          []string `yaml:"kind"`
+	Levels         []string `yaml:"level"` // dificultad (solo código): small, normal, hard, huge
 	MinInputTokens int      `yaml:"min_input_tokens"`
 }
 
@@ -91,6 +92,16 @@ type Config struct {
 	// WarnTokens: si una tarea de Claude se estima por encima de esto, se pide
 	// confirmación antes de lanzarla. 0 = 100.000 por defecto; -1 = nunca avisar.
 	WarnTokens int `yaml:"aviso_tokens"`
+
+	// Verify: comandos que comprueban que el código editado funciona (vacío = detectarlos:
+	// go.mod → go build/vet/test, package.json → npm test, Cargo.toml → cargo test…).
+	Verify []string `yaml:"verificar"`
+	// AutoFix: veces que Batuta deja que la IA arregle sola un fallo de verificación
+	// tras editar (0 = ninguna; por defecto 2).
+	AutoFix *int `yaml:"autocorregir"`
+	// Edit: "auto" (por defecto: activado solo en repos git, donde se puede deshacer),
+	// "si" (siempre) o "no" (nunca) para el modo editar del chat.
+	Edit string `yaml:"editar"`
 
 	// Sources son los archivos que se han cargado (para mostrarlos).
 	Sources []string `yaml:"-"`
@@ -165,6 +176,15 @@ func Merge(base, over *Config) *Config {
 	if over.StopAt > 0 {
 		out.StopAt = over.StopAt
 	}
+	if len(over.Verify) > 0 {
+		out.Verify = over.Verify
+	}
+	if over.AutoFix != nil {
+		out.AutoFix = over.AutoFix
+	}
+	if over.Edit != "" {
+		out.Edit = over.Edit
+	}
 	if over.LightMode != nil {
 		out.LightMode = over.LightMode
 	}
@@ -235,4 +255,29 @@ func (c *Config) WarnAt() int {
 		return 100000
 	}
 	return c.WarnTokens
+}
+
+// AutoFixTries: intentos de autocorrección (2 por defecto, 0 la desactiva).
+func (c *Config) AutoFixTries() int {
+	if c.AutoFix == nil {
+		return 2
+	}
+	return max(0, *c.AutoFix)
+}
+
+// EditDefault dice si el modo editar arranca activado. inRepo: la carpeta es
+// un repositorio git (con red de seguridad para deshacer).
+func (c *Config) EditDefault(inRepo bool) bool {
+	switch strings.ToLower(c.Edit) {
+	case "si", "sí", "yes", "true", "on":
+		return true
+	case "no", "false", "off":
+		return false
+	}
+	return inRepo
+}
+
+// IsDisabled dice si un destino (o su proveedor entero) está desactivado.
+func (c *Config) IsDisabled(t Target) bool {
+	return slices.Contains(c.Disabled, t.Provider) || slices.Contains(c.Disabled, t.String())
 }

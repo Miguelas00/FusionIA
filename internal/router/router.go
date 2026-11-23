@@ -50,6 +50,7 @@ type Skip struct {
 // Decision es el resultado del router, con todo lo necesario para explicarla.
 type Decision struct {
 	Kind        Kind
+	Level       Level // solo en tareas de programación del chat
 	Keywords    []string
 	InputTokens int
 	Rule        string // nombre de la regla, "por defecto" o "forzado"
@@ -62,6 +63,9 @@ type Decision struct {
 func (r *Router) Route(in Input) (Decision, error) {
 	d := Decision{InputTokens: EstimateTokens(int64(len(in.Prompt)) + in.FileBytes)}
 	d.Kind, d.Keywords = Classify(in.Prompt)
+	if d.Kind == KindCode {
+		d.Level = ClassifyLevel(in.Prompt, d.InputTokens)
+	}
 
 	if in.Forced != nil {
 		t := *in.Forced
@@ -155,6 +159,9 @@ func matches(m config.Match, d Decision) bool {
 	if len(m.Kinds) > 0 && !slices.Contains(m.Kinds, string(d.Kind)) {
 		return false
 	}
+	if len(m.Levels) > 0 && !slices.Contains(m.Levels, string(d.Level)) {
+		return false
+	}
 	return d.InputTokens >= m.MinInputTokens
 }
 
@@ -166,6 +173,9 @@ func (d Decision) Explain() string {
 		return b.String()
 	}
 	fmt.Fprintf(&b, "tarea: %s", KindLabel[d.Kind])
+	if d.Level != "" {
+		fmt.Fprintf(&b, " %s", LevelLabel[d.Level])
+	}
 	if len(d.Keywords) > 0 {
 		fmt.Fprintf(&b, " (por: %s)", strings.Join(d.Keywords, ", "))
 	}

@@ -121,6 +121,8 @@ internal/provider/provider.go   interfaz Provider + tipos + errores (ErrQuota, E
 internal/provider/exec.go       ejecución segura de CLIs (sin shell, límites, detección de "inicia sesión")
 internal/provider/claude/       adaptador Claude Code
 internal/provider/agy/          adaptador Antigravity
+internal/gitsafe/               foto de seguridad del proyecto con git (diff / deshacer)
+internal/verify/                compila y prueba tras editar; autocorrección
 internal/config/                config YAML (defaults.yaml embebido + global + proyecto)
 internal/router/                clasificador de tareas, reglas, @override, explicación
 internal/runner/                ejecuta la cadena con fallback y registra uso
@@ -224,18 +226,23 @@ Previsto: `internal/orchestrator/` y `internal/workspace/` (fase 3), `internal/c
 
 ## 7. Estado actual y siguiente paso
 
-**Estado**: Fase 3 mergeada (PR #3). **Fase 4 completa** (rama `fase-4-ahorro`, PR #4): modo ligero, cuota real de
-Claude, estadísticas, caché y avisos de gasto. **Esperando visto bueno** para hacer merge.
+**Estado**: Fases 0-4 mergeadas (PR #4 mergeado el 2026-11-19). Rama `fase-5-mas-ias` creada desde `main`.
+**Decisión del usuario**: solo tiene suscripciones de **Claude Pro y Google/Gemini (vía agy)**. **No hay ChatGPT → Codex
+descartado** (sería API de pago). **Su PC no soporta modelos locales → Ollama descartado.** Gemini CLI no está instalado
+(hay `~/.gemini/oauth_creds.json` de un uso anterior, pero el shim de mise no tiene versión): opcional, solo si aporta
+Gemini Pro. Fase 5 reducida a: distribución (GoReleaser + instalador), explorar `agy acp` y, opcional, Gemini CLI.
 
-**Siguiente paso** (para el próximo chat):
-1. Preguntar si se ha hecho merge del **PR #4** (fase 4). Si el usuario lo aprueba y no está hecho, hacerlo
-   (`gh pr merge 4 --merge`), borrar la rama y crear `fase-5-...` desde `main`.
-2. **Pregunta abierta al usuario**: ¿tienen suscripción de **ChatGPT (Plus/Pro)**? Solo entonces se añade Codex CLI
-   (está instalado en el equipo de Pablo vía mise). Sin suscripción NO, porque sería API de pago.
-3. Presentar el plan detallado de la **fase 5** y esperar visto bueno: adaptadores Codex CLI (si hay suscripción),
-   Gemini CLI (cuenta de Google; ahora el atajo de mise no tiene versión configurada) y Ollama (local, gratis);
-   distribución con GoReleaser + script de instalación; explorar `agy acp`. Cada adaptador nuevo debe pasar el
-   bloqueo de APIs de pago (`internal/provider/nopaid.go`) y, si su CLI lo permite, verificar que usa suscripción.
+**Fase 5 (rama `fase-5-mas-ias`, PR #5) — hecha, esperando visto bueno.** El usuario quiere usar Batuta **sobre todo para
+programar** (LunaWindow, trabajos de programación). Hecho: modo editar (`/editar`), foto de seguridad con git
+(`internal/gitsafe`: `/diff`, `/deshacer`), verificación + autocorrección (`internal/verify`, config `verificar`/`autocorregir`),
+router de código por dificultad (`router/level.go`, reglas `programar-*`: pequeño/normal → Gemini, difícil → Sonnet,
+enorme → Opus), `/verificar`, `/recompilar` (reinicia con `-c`), distribución (GoReleaser, `release.yml` solo con etiqueta,
+`install.sh`), exploración `agy acp` (`docs/acp.md`). Hallazgo clave: **agy en `--print` no puede pedir permiso para
+ejecutar comandos y se detiene sin respuesta** → en modo editar se le pide que solo edite archivos (Batuta verifica).
+Descartados: Codex (sin ChatGPT), Ollama (PC sin recursos), Gemini CLI (no funciona). **No crear etiquetas `v*` sin que lo pida.**
+**Roadmap completo y siguiente trabajo: [ROADMAP.md](ROADMAP.md).** Falta probar el modo editar con Claude (solo se probó con Gemini).
+
+**Siguiente paso**: ver ROADMAP.md (sección A: programar «increíble»); el usuario hará retoques y dará el visto bueno al PR #5.
 
 **Forma de trabajar acordada con el usuario** (respetarla en los próximos chats):
 - Responder siempre en **español**.
@@ -289,6 +296,10 @@ con `@agy:gemini-3.8-flash-low` en las pruebas reales. Ojo con las frases de pru
 
 ## 9. Bitácora
 
+- **2026-11-19** — **Fase 5**: Batuta pasa a centrarse en programar. Modo editar con foto de seguridad (git), `/diff`,
+  `/deshacer`, verificación y autocorrección, router por dificultad, `/recompilar`, GoReleaser + `install.sh`. Probado de
+  principio a fin con Gemini (arreglar un bug: editó, verificó con `go test`, deshizo). Descubierto que `agy --print` aborta
+  si intenta ejecutar comandos (hay que decirle que solo edite). Ver ROADMAP.md.
 - **2026-11-19** — Fin del primer chat de trabajo (se continúa en otro). PR #4 abierto, pendiente de visto bueno.
 - **2026-11-19** — **Fase 3 mergeada (PR #3).** Fase 4 completa: modo ligero (medido: Claude 33.686 → 3.691 tokens
   por llamada), cuota real de Claude (5 h 48 %, semana 34 % al probar) con parada al 95 % y bloqueo de uso extra,

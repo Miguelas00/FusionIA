@@ -93,6 +93,35 @@ rules:
     when: {kind: [plan]}
     use: [claude:opus, agy:gemini-3.8-flash-high]
 
-  - name: programar
+  # Programar, por dificultad (ahorra Claude Pro): lo pequeño y lo normal lo hace Gemini Flash,
+  # lo difícil Sonnet y lo enorme (rediseños, refactors grandes) Opus. Con /usar o @ lo fuerzas.
+  - name: programar-enorme
+    when: {kind: [code], level: [huge]}
+    use: [claude:opus, claude:sonnet, agy:gemini-3.8-flash-high]
+
+  - name: programar-dificil
+    when: {kind: [code], level: [hard]}
+    use: [claude:sonnet, agy:gemini-3.8-flash-high]
+
+  - name: programar-pequeno
+    when: {kind: [code], level: [small]}
+    use: [agy:gemini-3.8-flash-medium, agy:gemini-3.8-flash-high, claude:haiku]
+
+  - name: programar-normal
+    when: {kind: [code], level: [normal]}
+    use: [agy:gemini-3.8-flash-high, claude:sonnet]
+
+  - name: programar           # pasos de flujos (sin nivel): Sonnet
     when: {kind: [code]}
     use: [claude:sonnet, agy:gemini-3.8-flash-high]
+
+# --- Programar (modo editar) -------------------------------------------------
+# Modo editar del chat: "auto" = activado solo en repos git (se puede deshacer con
+# /deshacer); "si" = siempre; "no" = nunca. Se cambia en caliente con /editar.
+editar: auto
+
+# Tras editar, Batuta verifica el proyecto. Vacío = detectarlo (go.mod → go build/vet/test,
+# package.json → npm test, Cargo.toml → cargo test…). Pon tus comandos para LunaWindow u otros:
+#   verificar: ["make", "ctest"]
+# Si falla, la IA recibe el error y lo arregla sola hasta este número de veces (0 = nunca).
+autocorregir: 2

@@ -31,6 +31,9 @@ var (
 	stBadgeAuto   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FFFFFF")).Background(colOKBg).Padding(0, 1)
 	stBadgeManual = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FFFFFF")).Background(colWarnBg).Padding(0, 1)
 
+	stBadgeEdit     = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FFFFFF")).Background(colAccent).Padding(0, 1)
+	stBadgeEditRisk = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FFFFFF")).Background(colErrBg).Padding(0, 1)
+
 	// Respuesta en vivo: con una barra a la izquierda, como una cita
 	stLive = lipgloss.NewStyle().Border(lipgloss.NormalBorder(), false, false, false, true).
 		BorderForeground(colAccent).PaddingLeft(1).MarginLeft(1)
@@ -51,6 +54,7 @@ var (
 var (
 	colOKBg   = lipgloss.AdaptiveColor{Light: "#15803D", Dark: "#16A34A"}
 	colWarnBg = lipgloss.AdaptiveColor{Light: "#B45309", Dark: "#D97706"}
+	colErrBg  = lipgloss.AdaptiveColor{Light: "#B91C1C", Dark: "#DC2626"}
 )
 
 // providerStyle colorea el nombre de un destino según su proveedor.
